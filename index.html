@@ -277,6 +277,9 @@
   <header class="topbar">
     <h1>نظام متابعة ميزانية المدارس</h1>
     <div class="controls">
+      <select id="supervisorFilter" aria-label="تصفية حسب اسم الموجه" title="اختر اسم الموجه لعرض مدارسه فقط">
+        <option value="">كل الموجهين</option>
+      </select>
       <select id="schoolSelect" aria-label="اختر المدرسة">
         <option value="">جاري تحميل المدارس...</option>
       </select>
@@ -310,6 +313,7 @@
           <div class="field"><label>الإدارة التعليمية</label><input type="text" id="info_admin" /></div>
           <div class="field"><label>التوجيه</label><input type="text" id="info_supervision" /></div>
           <div class="field"><label>اسم المدرسة</label><input type="text" id="info_school" /></div>
+          <div class="field"><label>اسم الموجه (المشرف)</label><input type="text" id="info_supervisorName" placeholder="مثال: أ. محمد أحمد" /></div>
           <div class="field"><label>العام الدراسي</label><input type="text" id="info_year" /></div>
           <div class="field">
             <label>المرحلة</label>
@@ -535,6 +539,7 @@
       <h2 style="margin-top:0; color:var(--primary);">إنشاء ملف مدرسة جديدة</h2>
       <div class="grid-3">
         <div class="field"><label>اسم المدرسة الجديدة *</label><input type="text" id="ns_name" placeholder="مثال: مدرسة الشهيد..." /></div>
+        <div class="field"><label>اسم الموجه *</label><input type="text" id="ns_supervisorName" placeholder="اسم الموجه المسؤول" /></div>
         <div class="field">
           <label>المرحلة التعليمية</label>
           <select id="ns_stage">
@@ -611,12 +616,13 @@
 
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbzsyCxz03FCmmWFAPiE11K5vzou9B2hiIowJgkJJrrZ8CH0Jx2jJHSrK9UEjwjRhnAU/exec';
-    const MAX_PDF_BYTES = 10 * 1024 * 1024; // مطابق لحد الخادم في Code.gs (10 ميجابايت)
+    const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
     const STORAGE_KEYS = {
-      SCHOOLS_LIST: 'sb_schools_list_v1',
-      SCHOOL_DATA_PREFIX: 'sb_school_data_',
-      SYNC_QUEUE: 'sb_sync_queue_v1'
+      SCHOOLS_LIST: 'sb_schools_list_v2',
+      SCHOOL_DATA_PREFIX: 'sb_school_data_v2_',
+      SYNC_QUEUE: 'sb_sync_queue_v2',
+      SUPERVISOR_FILTER: 'sb_supervisor_filter_v2'
     };
 
     const DEFAULT_QUOTAS = {
@@ -760,15 +766,7 @@
     }
 
     function computeAutoCadreSummary() {
-      const counts = {
-        assistant: 0,
-        teacher: 0,
-        first: 0,
-        firstA: 0,
-        expert: 0,
-        senior: 0
-      };
-
+      const counts = { assistant: 0, teacher: 0, first: 0, firstA: 0, expert: 0, senior: 0 };
       const roleToKey = {
         'معلم مساعد': 'assistant',
         'معلم': 'teacher',
@@ -777,7 +775,6 @@
         'معلم خبير': 'expert',
         'معلم كبير': 'senior'
       };
-
       teachersData.forEach((t) => {
         const key = roleToKey[String(t.cadre || '').trim()];
         if (key) counts[key] += 1;
@@ -786,7 +783,6 @@
       const existing = teachersData.length;
       const totalPeriods = gradesData.reduce((acc, g) => acc + Number(g.periods || 0), 0);
       const sumQuota = teachersData.reduce((acc, t) => acc + Number(t.quota || 0), 0);
-
       const stage = $('info_stage').value;
       const avgQuota = existing > 0 ? (sumQuota / existing) : (DEFAULT_QUOTAS[stage]?.['معلم'] || 24);
       const needed = totalPeriods > 0 ? Math.ceil(totalPeriods / avgQuota) : 0;
@@ -796,11 +792,8 @@
 
       let deficit = '-';
       let surplus = '-';
-      if (diffPeriods < 0) {
-        deficit = `${Math.abs(diffTeachers)} - ${Math.abs(diffPeriods)}`;
-      } else if (diffPeriods > 0) {
-        surplus = `${Math.max(0, diffTeachers)} - ${diffPeriods}`;
-      }
+      if (diffPeriods < 0) deficit = `${Math.abs(diffTeachers)} - ${Math.abs(diffPeriods)}`;
+      else if (diffPeriods > 0) surplus = `${Math.max(0, diffTeachers)} - ${diffPeriods}`;
 
       return {
         assistant: String(counts.assistant),
@@ -857,32 +850,77 @@
       });
     }
 
+    function renderSupervisorFilter() {
+      const sel = $('supervisorFilter');
+      const saved = localStorage.getItem(STORAGE_KEYS.SUPERVISOR_FILTER) || '';
+      const current = sel.value || saved;
+
+      const names = [...new Set(
+        schoolsList
+          .map((s) => String(s.supervisor || '').trim())
+          .filter(Boolean)
+      )].sort();
+
+      sel.innerHTML = '<option value="">كل الموجهين</option>';
+      names.forEach((name) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      });
+
+      if (current && names.includes(current)) {
+        sel.value = current;
+      } else {
+        sel.value = '';
+      }
+    }
+
+    function getFilteredSchools() {
+      const sup = $('supervisorFilter').value;
+      if (!sup) return schoolsList;
+      return schoolsList.filter((s) => String(s.supervisor || '').trim() === sup);
+    }
+
     function renderSchoolSelect(selectedId) {
+      renderSupervisorFilter();
+      const filtered = getFilteredSchools();
       const sel = $('schoolSelect');
       sel.innerHTML = '';
-      $('deleteSchoolBtn').disabled = !schoolsList.length;
-      if (!schoolsList.length) {
-        sel.innerHTML = '<option value="">لا توجد مدارس بعد</option>';
+      $('deleteSchoolBtn').disabled = !filtered.length;
+
+      if (!filtered.length) {
+        sel.innerHTML = '<option value="">لا توجد مدارس لهذا الموجه</option>';
         return;
       }
-      schoolsList.forEach((s) => {
+
+      filtered.forEach((s) => {
         const opt = document.createElement('option');
         opt.value = s.id;
         opt.textContent = s.name + (s.isLocalOnly ? ' (محلي)' : '');
         sel.appendChild(opt);
       });
-      if (selectedId) sel.value = selectedId;
+
+      if (selectedId && filtered.some((s) => s.id === selectedId)) {
+        sel.value = selectedId;
+      }
     }
 
     async function loadSchools() {
       updateQueueUI();
+      const savedFilter = localStorage.getItem(STORAGE_KEYS.SUPERVISOR_FILTER) || '';
+      $('supervisorFilter').value = savedFilter;
+
       const cachedList = JSON.parse(localStorage.getItem(STORAGE_KEYS.SCHOOLS_LIST) || '[]');
       if (cachedList.length) {
         schoolsList = cachedList;
-        currentFileId = cachedList[0].id;
+        const filtered = getFilteredSchools();
+        currentFileId = filtered[0] ? filtered[0].id : '';
         renderSchoolSelect(currentFileId);
-        const cachedData = getCachedSchoolData(currentFileId);
-        if (cachedData) applySchoolDataToUI(cachedData);
+        if (currentFileId) {
+          const cachedData = getCachedSchoolData(currentFileId);
+          if (cachedData) applySchoolDataToUI(cachedData);
+        }
       }
 
       if (!navigator.onLine) {
@@ -900,13 +938,19 @@
         const localOnly = schoolsList.filter((s) => s.isLocalOnly);
         cacheSchoolList([...localOnly, ...remoteList]);
 
-        const targetId = currentFileId && schoolsList.some((x) => x.id === currentFileId)
+        const filtered = getFilteredSchools();
+        const targetId = currentFileId && filtered.some((x) => x.id === currentFileId)
           ? currentFileId
-          : (schoolsList[0] ? schoolsList[0].id : '');
+          : (filtered[0] ? filtered[0].id : '');
 
         currentFileId = targetId;
         renderSchoolSelect(currentFileId);
-        if (currentFileId) await loadSchoolData(currentFileId);
+        if (currentFileId) {
+          await loadSchoolData(currentFileId);
+        } else {
+          applySchoolDataToUI({ info: {}, grades: [], cadreSummary: {}, teachers: [] });
+          setStatus('لا توجد مدارس مسجلة تحت هذا الموجه.');
+        }
       } catch (err) {
         setStatus('تعذر الاتصال بالشبكة؛ تم الإبقاء على النسخة المحلية.', true);
       }
@@ -926,9 +970,12 @@
 
     function applySchoolDataToUI(data) {
       const info = data.info || {};
+      const schoolObj = schoolsList.find((s) => s.id === currentFileId);
+
       $('info_admin').value = info['الإدارة التعليمية'] || '';
       $('info_supervision').value = info['التوجيه'] || '';
       $('info_school').value = info['اسم المدرسة'] || '';
+      $('info_supervisorName').value = info['اسم الموجه'] || data.supervisor || (schoolObj && schoolObj.supervisor) || '';
       $('info_year').value = info['العام الدراسي'] || '2026 / 2027';
       $('info_stage').value = info['المرحلة'] || 'إبتدائى';
       $('info_phone').value = info['التليفون'] || '';
@@ -998,6 +1045,7 @@
 
     function buildCurrentPayload(fileId) {
       const cadreSummary = readManualCadreSummary();
+      const supervisorName = $('info_supervisorName').value.trim();
       return {
         action: 'saveSchoolData',
         fileId,
@@ -1005,6 +1053,7 @@
           'الإدارة التعليمية': $('info_admin').value.trim(),
           'التوجيه': $('info_supervision').value.trim(),
           'اسم المدرسة': $('info_school').value.trim(),
+          'اسم الموجه': supervisorName,
           'العام الدراسي': $('info_year').value.trim(),
           'المرحلة': $('info_stage').value,
           'التليفون': $('info_phone').value.trim()
@@ -1042,14 +1091,16 @@
 
       cacheSchoolData(currentFileId, {
         info: payload.info,
+        supervisor: payload.info['اسم الموجه'],
         grades: payload.grades,
         cadreSummary: payload.cadreSummary,
         teachers: payload.teachers
       });
 
       const idxInList = schoolsList.findIndex((s) => s.id === currentFileId);
-      if (idxInList >= 0 && payload.info['اسم المدرسة']) {
-        schoolsList[idxInList].name = payload.info['اسم المدرسة'];
+      if (idxInList >= 0) {
+        if (payload.info['اسم المدرسة']) schoolsList[idxInList].name = payload.info['اسم المدرسة'];
+        schoolsList[idxInList].supervisor = payload.info['اسم الموجه'] || '';
         cacheSchoolList(schoolsList);
         renderSchoolSelect(currentFileId);
       }
@@ -1094,7 +1145,12 @@
             const res = await fetch(API_URL, {
               method: 'POST',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify({ action: 'createSchool', templateFileId: templateId, schoolName: item.schoolName })
+              body: JSON.stringify({
+                action: 'createSchool',
+                templateFileId: templateId,
+                schoolName: item.schoolName,
+                supervisor: item.supervisor || ''
+              })
             });
             const created = await res.json();
             if (created.error) throw new Error(created.error);
@@ -1107,6 +1163,7 @@
               });
               cacheSchoolData(created.id, {
                 info: item.initialPayload.info,
+                supervisor: item.supervisor || '',
                 grades: item.initialPayload.grades,
                 cadreSummary: item.initialPayload.cadreSummary || {},
                 teachers: item.initialPayload.teachers
@@ -1114,7 +1171,12 @@
             }
 
             schoolsList = schoolsList.filter((s) => s.id !== item.tempId);
-            schoolsList.unshift({ id: created.id, name: created.name || item.schoolName, isLocalOnly: false });
+            schoolsList.unshift({
+              id: created.id,
+              name: created.name || item.schoolName,
+              supervisor: created.supervisor || item.supervisor || '',
+              isLocalOnly: false
+            });
             cacheSchoolList(schoolsList);
             if (currentFileId === item.tempId) currentFileId = created.id;
           } else if (item.type === 'saveSchoolData') {
@@ -1143,9 +1205,6 @@
       }
     }
 
-    // ---------------------------------------------------------------
-    // حذف المدرسة الحالية
-    // ---------------------------------------------------------------
     async function deleteCurrentSchool() {
       if (!currentFileId) return;
       const id = currentFileId;
@@ -1178,16 +1237,15 @@
           if (data.error) throw new Error(data.error);
         }
 
-        // إزالة المدرسة من القائمة والتخزين المحلي
         cacheSchoolList(schoolsList.filter((s) => s.id !== id));
         try { localStorage.removeItem(STORAGE_KEYS.SCHOOL_DATA_PREFIX + id); } catch (e) {}
 
-        // إزالة أي عمليات معلقة مرتبطة بهذه المدرسة من طابور المزامنة
         setQueue(getQueue().filter((x) =>
           x.type === 'createSchool' ? x.tempId !== id : x.fileId !== id
         ));
 
-        const nextId = schoolsList.length ? schoolsList[0].id : '';
+        const filtered = getFilteredSchools();
+        const nextId = filtered.length ? filtered[0].id : '';
         currentFileId = nextId;
         renderSchoolSelect(currentFileId);
 
@@ -1213,6 +1271,7 @@
 
     $('newSchoolBtn').addEventListener('click', () => {
       $('ns_name').value = '';
+      $('ns_supervisorName').value = $('supervisorFilter').value || $('info_supervisorName').value || '';
       $('ns_stage').value = $('info_stage').value || 'إبتدائى';
       $('ns_year').value = $('info_year').value || '2026 / 2027';
       $('ns_admin').value = $('info_admin').value || '';
@@ -1226,7 +1285,9 @@
 
     $('createSchoolConfirmBtn').addEventListener('click', async () => {
       const schoolName = $('ns_name').value.trim();
+      const supervisor = $('ns_supervisorName').value.trim();
       if (!schoolName) { alert('برجاء إدخال اسم المدرسة الجديدة'); return; }
+      if (!supervisor) { alert('برجاء إدخال اسم الموجه المسؤول'); return; }
 
       const stage = $('ns_stage').value;
       const year = $('ns_year').value.trim() || '2026 / 2027';
@@ -1245,6 +1306,7 @@
         'الإدارة التعليمية': admin,
         'التوجيه': supervision,
         'اسم المدرسة': schoolName,
+        'اسم الموجه': supervisor,
         'العام الدراسي': year,
         'المرحلة': stage,
         'التليفون': phone
@@ -1256,13 +1318,20 @@
       const remoteTemplate = schoolsList.find((s) => !s.isLocalOnly);
       if (!navigator.onLine || !remoteTemplate) {
         const tempId = 'local_' + Date.now();
-        schoolsList.unshift({ id: tempId, name: schoolName, isLocalOnly: true });
+        schoolsList.unshift({ id: tempId, name: schoolName, supervisor, isLocalOnly: true });
         cacheSchoolList(schoolsList);
-        cacheSchoolData(tempId, { info: initialInfo, grades: freshGrades, cadreSummary: {}, teachers: [] });
-        enqueueAction({ type: 'createSchool', tempId, templateFileId: remoteTemplate ? remoteTemplate.id : '', schoolName, initialPayload });
+        cacheSchoolData(tempId, { info: initialInfo, supervisor, grades: freshGrades, cadreSummary: {}, teachers: [] });
+        enqueueAction({
+          type: 'createSchool',
+          tempId,
+          templateFileId: remoteTemplate ? remoteTemplate.id : '',
+          schoolName,
+          supervisor,
+          initialPayload
+        });
         currentFileId = tempId;
         renderSchoolSelect(tempId);
-        applySchoolDataToUI({ info: initialInfo, grades: freshGrades, cadreSummary: {}, teachers: [] });
+        applySchoolDataToUI({ info: initialInfo, supervisor, grades: freshGrades, cadreSummary: {}, teachers: [] });
         setStatus('تم إنشاء المدرسة محلياً؛ وسيتم إنشاء ملفها على Drive عند الاتصال بالإنترنت.');
         return;
       }
@@ -1272,7 +1341,12 @@
         const res = await fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'createSchool', templateFileId: remoteTemplate.id, schoolName })
+          body: JSON.stringify({
+            action: 'createSchool',
+            templateFileId: remoteTemplate.id,
+            schoolName,
+            supervisor
+          })
         });
         const created = await res.json();
         if (created.error) throw new Error(created.error);
@@ -1283,12 +1357,17 @@
           body: JSON.stringify({ ...initialPayload, fileId: created.id })
         });
 
-        cacheSchoolData(created.id, { info: initialInfo, grades: freshGrades, cadreSummary: {}, teachers: [] });
-        schoolsList.unshift({ id: created.id, name: created.name || schoolName, isLocalOnly: false });
+        cacheSchoolData(created.id, { info: initialInfo, supervisor, grades: freshGrades, cadreSummary: {}, teachers: [] });
+        schoolsList.unshift({
+          id: created.id,
+          name: created.name || schoolName,
+          supervisor: created.supervisor || supervisor,
+          isLocalOnly: false
+        });
         cacheSchoolList(schoolsList);
         currentFileId = created.id;
         renderSchoolSelect(created.id);
-        applySchoolDataToUI({ info: initialInfo, grades: freshGrades, cadreSummary: {}, teachers: [] });
+        applySchoolDataToUI({ info: initialInfo, supervisor, grades: freshGrades, cadreSummary: {}, teachers: [] });
         setStatus('تم إنشاء المدرسة الجديدة وحفظ بياناتها: ' + schoolName);
       } catch (err) {
         setStatus('تعذر إنشاء المدرسة الجديدة: ' + err.message, true);
@@ -1555,7 +1634,6 @@
       const file = $('m_pdfFile').files && $('m_pdfFile').files[0];
       if (!file) { alert('اختر ملف PDF أولاً'); return; }
 
-      // فحص الحجم والنوع محلياً قبل إرسال أي شيء للخادم
       $('m_pdfStatus').style.color = '';
       if (file.size > MAX_PDF_BYTES) {
         $('m_pdfStatus').textContent = `حجم الملف (${(file.size / 1048576).toFixed(1)} MB) يتجاوز الحد الأقصى 10 MB.`;
@@ -1617,7 +1695,6 @@
       $('m_pdfStatus').style.color = '';
     });
 
-    // إظهار حجم الملف المحدد فوراً (ونبّه إذا تجاوز 10 MB)
     $('m_pdfFile').addEventListener('change', () => {
       const f = $('m_pdfFile').files && $('m_pdfFile').files[0];
       if (!f) {
@@ -1693,6 +1770,20 @@
     window.addEventListener('online', () => {
       setStatus('عاد الاتصال بالإنترنت؛ جاري مزامنة التعديلات...');
       processSyncQueue();
+    });
+
+    $('supervisorFilter').addEventListener('change', () => {
+      const val = $('supervisorFilter').value;
+      localStorage.setItem(STORAGE_KEYS.SUPERVISOR_FILTER, val);
+      const filtered = getFilteredSchools();
+      currentFileId = filtered.length ? filtered[0].id : '';
+      renderSchoolSelect(currentFileId);
+      if (currentFileId) {
+        loadSchoolData(currentFileId);
+      } else {
+        applySchoolDataToUI({ info: {}, grades: [], cadreSummary: {}, teachers: [] });
+        setStatus('لا توجد مدارس مسجلة تحت هذا الموجه.');
+      }
     });
 
     $('schoolSelect').addEventListener('change', (e) => loadSchoolData(e.target.value));

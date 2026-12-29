@@ -1,5 +1,5 @@
 // غيّر رقم النسخة عند كل تحديث مهم لتنظيف الكاش القديم
-const CACHE_NAME = 'school-budget-pwa-v5';
+const CACHE_NAME = 'school-budget-pwa-v6';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

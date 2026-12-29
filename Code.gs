@@ -11,7 +11,7 @@
  *     (Execute as: Me | Who has access: Anyone)
  */
 
-const FOLDER_ID = 'PUT_YOUR_FOLDER_ID_HERE'; // <-- ضع معرّف مجلد Google Drive الخاص بـ SchoolBudget-all
+const FOLDER_ID = '1hxNkqO6s-DfmfVL2PQEMXBim0_TSsAdZ'; // مجلد Google Drive الخاص بـ SchoolBudget-all
 const TEMPLATE_FILE_ID = ''; // اختياري: معرّف قالب ثابت داخل المجلد
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // الحد الأقصى لملف PDF: 10 ميجابايت
 
@@ -399,8 +399,12 @@ function uploadTeacherPdf(payload) {
 // ---------------------------------------------------------------
 // قائمة المدارس (مع دعم اسم الموجه لكل مدرسة)
 // ---------------------------------------------------------------
+function cleanSupervisor_(val) {
+  return String(val || '').trim().replace(/^SUPERVISOR:\s*/i, '').trim();
+}
+
 function extractSupervisorFromFile_(file) {
-  const desc = String(file.getDescription() || '').trim();
+  const desc = cleanSupervisor_(file.getDescription());
   if (desc) return desc;
   try {
     const ss = SpreadsheetApp.openById(file.getId());
@@ -409,14 +413,14 @@ function extractSupervisorFromFile_(file) {
       const rows = infoSheet.getRange('A2:B8').getValues();
       for (let i = 0; i < rows.length; i++) {
         if (String(rows[i][0] || '').trim() === 'اسم الموجه') {
-          const name = String(rows[i][1] || '').trim();
+          const name = cleanSupervisor_(rows[i][1]);
           if (name) {
             try { file.setDescription(name); } catch (_) {}
           }
           return name;
         }
       }
-      const metaSup = String(infoSheet.getRange('D20').getValue() || '').trim();
+      const metaSup = cleanSupervisor_(infoSheet.getRange('D20').getValue());
       if (metaSup) return metaSup;
     }
   } catch (_) {}
@@ -478,7 +482,7 @@ function getSchoolData(fileId) {
   const info = {};
   metaRange.forEach((row) => { if (row[0]) info[row[0]] = row[1]; });
 
-  const supervisor = String(info['اسم الموجه'] || infoSheet.getRange('D20').getValue() || file.getDescription() || '').trim();
+  const supervisor = cleanSupervisor_(info['اسم الموجه'] || infoSheet.getRange('D20').getValue() || file.getDescription() || '');
   if (supervisor) info['اسم الموجه'] = supervisor;
 
   const grades = readGrades_(ss, infoSheet);

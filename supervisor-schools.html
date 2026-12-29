@@ -199,7 +199,7 @@
       try {
         const schools = JSON.parse(localStorage.getItem(SCHOOLS_LS) || '[]');
         schools.forEach((s) => {
-          const n = String(s.supervisor || '').trim();
+          const n = String(s.supervisor || '').trim().replace(/^SUPERVISOR:\s*/i, '').trim();
           if (n) set.add(n);
         });
       } catch {}
@@ -430,7 +430,9 @@
         } catch {}
       }
 
-      const mine = schools.filter((s) => normAr(s.supervisor) === normAr(currentSupervisor));
+      const mine = schools.filter((s) =>
+        normAr(String(s.supervisor || '').replace(/^SUPERVISOR:\s*/i, '').trim()) === normAr(currentSupervisor)
+      );
       if (!mine.length) {
         showAlert('warn', 'لا توجد مدارس مسجلة', `لم يتم العثور على ملفات مدارس باسم الموجه "${currentSupervisor}".`);
         return;
@@ -682,6 +684,15 @@
       else loadFromCloud();
     });
 
+    function flushPendingSupervisorLocal() {
+      if (dirty) persistLocal();
+    }
+    window.addEventListener('pagehide', flushPendingSupervisorLocal);
+    window.addEventListener('beforeunload', flushPendingSupervisorLocal);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingSupervisorLocal();
+    });
+
     window.addEventListener('online', () => {
       if (dirty) saveToCloud(false);
       else loadFromCloud();
@@ -693,9 +704,11 @@
     renderAll();
     if (dirty) {
       setCloudMode('local');
-      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'اضغط «حفظ على السحابة» للمزامنة.', true);
+      showAlert('warn', 'تعديلات محفوظة محلياً بانتظار المزامنة', 'سيتم رفعها تلقائياً عند توفر الاتصال أو اضغط «حفظ على السحابة».', true);
     }
-    loadFromCloud();
+    loadFromCloud().then(() => {
+      if (dirty && navigator.onLine) saveToCloud(false);
+    });
   </script>
 </body>
 </html>

@@ -59,8 +59,8 @@
     </div>
 
     <div class="unsaved-banner no-print" id="unsavedBanner" role="alert" aria-live="polite">
-      <span><span class="ub-dot"></span>لديك تعديلات غير محفوظة على هذه المدرسة — اضغط «حفظ التعديلات» للحفاظ عليها.</span>
-      <button type="button" class="btn-amber btn-sm" id="bannerSaveBtn">حفظ الآن</button>
+      <span><span class="ub-dot"></span>تم حفظ تعديلاتك تلقائياً على هذا الجهاز — بانتظار المزامنة مع السحابة.</span>
+      <button type="button" class="btn-amber btn-sm" id="bannerSaveBtn">رفع للسحابة الآن</button>
     </div>
 
     <div class="tabs no-print">
@@ -481,21 +481,60 @@
       return s === 'نعم' || s === 'true' || s === '1' || s === 'yes' || s === 'ندب';
     }
 
+    let draftSaveTimer = null;
+
+    function cleanSupervisorName(v) {
+      return String(v || '').trim().replace(/^SUPERVISOR:\s*/i, '').trim();
+    }
+
     function setDirty(flag) {
       isDirty = Boolean(flag);
       $('unsavedBanner').classList.toggle('show', isDirty);
     }
 
+    function persistDraftNow() {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+      if (!currentFileId || !isDirty) return;
+      try {
+        const payload = buildCurrentPayload(currentFileId);
+        const supName = payload.info['اسم الموجه'];
+        cacheSchoolData(currentFileId, {
+          info: payload.info,
+          supervisor: supName,
+          grades: payload.grades,
+          cadreSummary: payload.cadreSummary,
+          teachers: payload.teachers,
+          _localUpdatedAt: Date.now()
+        });
+        const idxInList = schoolsList.findIndex((s) => s.id === currentFileId);
+        if (idxInList >= 0) {
+          if (payload.info['اسم المدرسة']) schoolsList[idxInList].name = payload.info['اسم المدرسة'];
+          if (supName) schoolsList[idxInList].supervisor = supName;
+          cacheSchoolList(schoolsList);
+        }
+        enqueueAction({ type: 'saveSchoolData', fileId: currentFileId, payload, queuedAt: Date.now() });
+      } catch {}
+    }
+
     function markDirty() {
       if (!currentFileId) return;
       setDirty(true);
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = setTimeout(persistDraftNow, 250);
     }
 
-    window.addEventListener('beforeunload', (e) => {
-      if (isDirty) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
+    function flushDraftBeforeLeave() {
+      if (isDirty) persistDraftNow();
+    }
+
+    window.addEventListener('pagehide', flushDraftBeforeLeave);
+    window.addEventListener('beforeunload', flushDraftBeforeLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushDraftBeforeLeave();
+    });
+    document.querySelectorAll('.page-link').forEach((a) => {
+      a.addEventListener('click', flushDraftBeforeLeave);
     });
 
     if ('serviceWorker' in navigator) {
@@ -852,8 +891,32 @@
       }
     }
 
+    function hasPendingSchoolSave(fileId) {
+      if (!fileId) return false;
+      return getQueue().some((x) =>
+        (x.type === 'saveSchoolData' && x.fileId === fileId) ||
+        (x.type === 'createSchool' && x.tempId === fileId)
+      );
+    }
+
+    function hasPendingTeachersDb() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEACHERS_DB) || 'null');
+        return Boolean(raw && raw.pendingCloud);
+      } catch { return false; }
+    }
+
+    function hasPendingSupervisorPages() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || 'null');
+        return Boolean(raw && raw.pendingCloud);
+      } catch { return false; }
+    }
+
     function updateQueueUI() {
-      const count = getQueue().length;
+      const count = getQueue().length
+        + (hasPendingTeachersDb() ? 1 : 0)
+        + (hasPendingSupervisorPages() ? 1 : 0);
       $('pendingCount').textContent = count;
       $('syncQueueBtn').style.display = count > 0 ? 'inline-block' : 'none';
       $('pendingBadge').style.display = count > 0 ? 'inline-block' : 'none';
@@ -1057,7 +1120,10 @@
         const data = await res.json();
         if (data.error) throw new Error(data.error);
 
-        const remoteList = data.schools || [];
+        const remoteList = (data.schools || []).map((s) => ({
+          ...s,
+          supervisor: cleanSupervisorName(s.supervisor)
+        }));
         const localOnly = schoolsList.filter((s) => s.isLocalOnly);
         cacheSchoolList([...localOnly, ...remoteList]);
 
@@ -1074,8 +1140,12 @@
           applySchoolDataToUI({ info: {}, grades: [], cadreSummary: {}, teachers: [] });
           setStatus('لا توجد مدارس مسجلة تحت هذا الموجه.');
         }
-      } catch {
-        setStatus('تعذر الاتصال بالشبكة؛ تم الإبقاء على النسخة المحلية.', true);
+        if (getQueue().length || hasPendingTeachersDb() || hasPendingSupervisorPages()) {
+          processSyncQueue();
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : 'تعذر الاتصال بالشبكة؛ تم الإبقاء على النسخة المحلية.';
+        setStatus(msg, true);
       }
     }
 
@@ -1149,9 +1219,17 @@
       currentFileId = fileId;
 
       const cached = getCachedSchoolData(fileId);
-      if (cached) applySchoolDataToUI(cached);
+      const pendingLocal = hasPendingSchoolSave(fileId);
+      if (cached) {
+        applySchoolDataToUI(cached);
+        if (pendingLocal) setDirty(true);
+      }
 
       const selectedObj = schoolsList.find((s) => s.id === fileId);
+      if (pendingLocal) {
+        setStatus('يتم عرض تعديلاتك المحفوظة على الجهاز — بانتظار المزامنة مع السحابة.');
+        return;
+      }
       if (!navigator.onLine || (selectedObj && selectedObj.isLocalOnly)) {
         setStatus('تم فتح بيانات المدرسة من التخزين المحلي.');
         return;
@@ -1163,7 +1241,14 @@
         const data = await res.json();
         if (data.error) throw new Error(data.error);
 
-        const merged = { ...data, cadreSummary: data.cadreSummary || (cached && cached.cadreSummary) || {} };
+        const merged = {
+          ...data,
+          supervisor: cleanSupervisorName(data.supervisor || (data.info && data.info['اسم الموجه']) || ''),
+          cadreSummary: data.cadreSummary || (cached && cached.cadreSummary) || {}
+        };
+        if (merged.info && merged.info['اسم الموجه']) {
+          merged.info['اسم الموجه'] = cleanSupervisorName(merged.info['اسم الموجه']);
+        }
         cacheSchoolData(fileId, merged);
         applySchoolDataToUI(merged);
         setStatus('تم تحميل بيانات المدرسة بنجاح.');
@@ -1258,13 +1343,14 @@
         const data = await res.json();
         if (data.error) throw new Error(data.error);
 
+        setQueue(getQueue().filter((x) => !(x.type === 'saveSchoolData' && x.fileId === currentFileId)));
         setDirty(false);
         setStatus('تم حفظ جميع التعديلات بنجاح على Google Drive.');
         $('lastSyncText').textContent = 'آخر حفظ: ' + new Date().toLocaleTimeString('ar-EG');
       } catch {
-        enqueueAction({ type: 'saveSchoolData', fileId: currentFileId, payload });
-        setDirty(false);
-        setStatus('تعذر الإرسال الآن؛ تم حفظ التعديل في قائمة المزامنة.', true);
+        enqueueAction({ type: 'saveSchoolData', fileId: currentFileId, payload, queuedAt: Date.now() });
+        setDirty(true);
+        setStatus('تعذر الإرسال الآن؛ التعديلات محفوظة بأمان على الجهاز وبانتظار المزامنة.', true);
       }
     }
 
@@ -1333,13 +1419,63 @@
         }
       }
 
+      let extraPending = 0;
+      if (hasPendingTeachersDb()) {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.TEACHERS_DB) || 'null');
+          if (raw && Array.isArray(raw.teachers)) {
+            const tr = await fetch(API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'saveTeachersDb',
+                teachers: raw.teachers,
+                updatedAt: Number(raw.updatedAt) || Date.now()
+              })
+            });
+            const td = await tr.json();
+            if (td.error) throw new Error(td.error);
+            localStorage.setItem(STORAGE_KEYS.TEACHERS_DB, JSON.stringify({
+              ...raw,
+              pendingCloud: false
+            }));
+          }
+        } catch { extraPending++; }
+      }
+
+      if (hasPendingSupervisorPages()) {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || 'null');
+          if (raw && raw.bySupervisor) {
+            const sr = await fetch(API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'saveSupervisorPage',
+                state: { bySupervisor: raw.bySupervisor },
+                updatedAt: Number(raw.updatedAt) || Date.now()
+              })
+            });
+            const sd = await sr.json();
+            if (sd.error) throw new Error(sd.error);
+            localStorage.setItem(STORAGE_KEYS.SUPERVISOR_PAGES, JSON.stringify({
+              ...raw,
+              pendingCloud: false
+            }));
+          }
+        } catch { extraPending++; }
+      }
+
       setQueue(remaining);
       renderSchoolSelect(currentFileId);
-      if (!remaining.length) {
+      if (currentFileId && !hasPendingSchoolSave(currentFileId)) {
+        setDirty(false);
+      }
+      if (!remaining.length && !extraPending) {
         setStatus('تمت مزامنة جميع التعديلات والمدارس الجديدة بنجاح.');
         $('lastSyncText').textContent = 'آخر مزامنة: ' + new Date().toLocaleTimeString('ar-EG');
       } else {
-        setStatus(`تمت مزامنة جزء من العمليات وتبقى ${remaining.length} بانتظار المحاولة.`, true);
+        setStatus(`تمت مزامنة جزء من العمليات وتبقى ${remaining.length + extraPending} بانتظار المحاولة.`, true);
       }
     }
 
@@ -1999,10 +2135,7 @@
     });
 
     $('supervisorFilter').addEventListener('change', () => {
-      if (isDirty && !confirm('لديك تعديلات غير محفوظة على المدرسة الحالية. هل تريد الانتقال بدون حفظ؟')) {
-        $('supervisorFilter').value = localStorage.getItem(STORAGE_KEYS.SUPERVISOR_FILTER) || '';
-        return;
-      }
+      flushDraftBeforeLeave();
       const val = $('supervisorFilter').value;
       localStorage.setItem(STORAGE_KEYS.SUPERVISOR_FILTER, val);
       const filtered = getFilteredSchools();
@@ -2017,10 +2150,7 @@
     });
 
     $('schoolSelect').addEventListener('change', (e) => {
-      if (isDirty && !confirm('لديك تعديلات غير محفوظة على المدرسة الحالية. هل تريد الانتقال بدون حفظ؟')) {
-        $('schoolSelect').value = currentFileId;
-        return;
-      }
+      flushDraftBeforeLeave();
       loadSchoolData(e.target.value);
     });
 

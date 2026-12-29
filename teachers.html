@@ -1189,6 +1189,15 @@
     $('refreshLinksBtn').addEventListener('click', refreshSchoolLinksFromCloud);
     $('syncSchoolsBtn').addEventListener('click', syncDbWithSchools);
 
+    function flushPendingTeachersLocal() {
+      if (dirty) persistLocal();
+    }
+    window.addEventListener('pagehide', flushPendingTeachersLocal);
+    window.addEventListener('beforeunload', flushPendingTeachersLocal);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingTeachersLocal();
+    });
+
     window.addEventListener('online', () => {
       if (dirty) saveToCloud(false);
       else loadFromCloud();
@@ -1200,9 +1209,11 @@
     renderAll();
     if (dirty) {
       setCloudMode('local');
-      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'اضغط «حفظ على السحابة» لمزامنة البيانات.', true);
+      showAlert('warn', 'تعديلات محفوظة محلياً بانتظار المزامنة', 'سيتم رفعها تلقائياً عند توفر الاتصال أو اضغط «حفظ على السحابة».', true);
     }
-    loadFromCloud();
+    loadFromCloud().then(() => {
+      if (dirty && navigator.onLine) saveToCloud(false);
+    });
   </script>
 </body>
 </html>

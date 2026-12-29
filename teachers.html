@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1c454c" />
+  <title>قاعدة بيانات المعلمين - ميزانية المدارس</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand-wrap">
+      <img src="icon-192.png" alt="" />
+      <h1>نظام متابعة ميزانية المدارس</h1>
+      <nav class="page-nav" aria-label="الصفحات">
+        <a class="page-link" href="index.html">ميزانية المدارس</a>
+        <a class="page-link active" href="teachers.html">قاعدة بيانات المعلمين</a>
+        <a class="page-link" href="supervisor-schools.html">مدارس المشرف</a>
+      </nav>
+    </div>
+    <div class="controls">
+      <button type="button" class="sync-badge-btn" id="syncBadge" title="اضغط للمزامنة مع السحابة">… جاري فحص المزامنة</button>
+      <button type="button" class="btn-warm" id="eyeModeBtn" title="تبديل درجة راحة العين">وضع دافئ</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card page-header-card">
+      <div>
+        <h1>قاعدة بيانات المعلمين</h1>
+        <p>استورد ملف Excel لحفظ بيانات المعلمين على السحابة وربطها تلقائياً بملفات المدارس.</p>
+      </div>
+      <div class="action-group">
+        <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" style="display:none;" />
+        <button type="button" class="btn-amber" id="importExcelBtn">📥 استيراد ملف Excel</button>
+        <button type="button" class="btn-success" id="addTeacherBtn">+ إضافة معلم</button>
+        <button type="button" class="btn-primary" id="saveDriveBtn" title="حفظ قاعدة بيانات المعلمين على السحابة الآن">☁ حفظ على السحابة</button>
+        <button type="button" class="btn-outline" id="syncSchoolsBtn" title="تحديث بيانات المعلمين المسجّلين في ملفات المدارس لتطابق القاعدة">⇅ مزامنة مع المدارس</button>
+        <button type="button" class="btn-outline" id="exportExcelBtn">📤 تصدير Excel</button>
+      </div>
+    </div>
+
+    <div class="alert-box" id="driveAlert" role="status" aria-live="polite">
+      <div>
+        <strong id="driveAlertTitle"></strong>
+        <div id="driveAlertMsg" style="font-size:0.84rem; margin-top:2px;"></div>
+      </div>
+      <button type="button" class="btn-amber btn-sm" id="driveAlertSave" style="display:none;">حفظ على السحابة الآن</button>
+    </div>
+
+    <div class="card">
+      <div class="kpis" style="margin-top:0;">
+        <div class="kpi"><div class="val" id="kpiTotal">0</div><div class="lbl">إجمالي المعلمين</div></div>
+        <div class="kpi"><div class="val" id="kpiFiltered">0</div><div class="lbl">نتائج البحث الحالية</div></div>
+        <div class="kpi"><div class="val" id="kpiLinked">0</div><div class="lbl">مرتبطون بملفات المدارس</div></div>
+        <div class="kpi"><div class="val" id="kpiSchoolsCount">0</div><div class="lbl">عدد المدارس في القاعدة</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>بحث وتصفية</h2>
+      <div class="grid-3">
+        <div class="field">
+          <label for="fSearch">بحث بالاسم / الكود / الرقم القومي / المدرسة</label>
+          <input type="text" id="fSearch" placeholder="اكتب للبحث الفوري..." />
+        </div>
+        <div class="field">
+          <label for="fStage">المرحلة</label>
+          <select id="fStage">
+            <option value="">كل المراحل</option>
+            <option value="ابتدائي">ابتدائي</option>
+            <option value="إعدادي">إعدادي</option>
+            <option value="ثانوي">ثانوي</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fRole">وظيفة الكادر</label>
+          <select id="fRole">
+            <option value="">كل الوظائف</option>
+            <option value="معلم مساعد">معلم مساعد</option>
+            <option value="معلم">معلم</option>
+            <option value="معلم أول">معلم أول</option>
+            <option value="معلم أول أ">معلم أول أ</option>
+            <option value="معلم خبير">معلم خبير</option>
+            <option value="معلم كبير">معلم كبير</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fSchool">المدرسة</label>
+          <select id="fSchool">
+            <option value="">كل المدارس</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fLink">حالة الربط بالمدارس</label>
+          <select id="fLink">
+            <option value="">الكل</option>
+            <option value="linked">مربوط بملف مدرسة</option>
+            <option value="unlinked">غير مربوط</option>
+          </select>
+        </div>
+        <div class="field" style="display:flex; align-items:flex-end; gap:8px;">
+          <button type="button" class="btn-secondary" id="clearFiltersBtn" style="flex:1;">مسح الفلاتر</button>
+          <button type="button" class="btn-secondary" id="refreshLinksBtn" title="إعادة قراءة ملفات المدارس لتحديث حالة الربط">🔄 تحديث الربط</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h2 style="margin:0; border:none; padding:0;">سجل المعلمين</h2>
+        <span id="tableMeta" style="font-size:0.84rem; color:var(--muted);"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>م</th>
+              <th>الاسم</th>
+              <th>المرحلة</th>
+              <th>المدرسة</th>
+              <th>الإدارة</th>
+              <th>كود المعلم</th>
+              <th>الرقم القومي</th>
+              <th>وظيفة الكادر</th>
+              <th>المؤهل وتاريخه</th>
+              <th>تاريخ التعيين</th>
+              <th>تاريخ استلام العمل</th>
+              <th>الندب</th>
+              <th>تاريخ الميلاد</th>
+              <th>التليفون</th>
+              <th>ملاحظات</th>
+              <th>الربط</th>
+              <th class="no-print">إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="teachersBody"></tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar">
+        <div class="action-group">
+          <button type="button" class="page-btn" id="firstPageBtn">» الأولى</button>
+          <button type="button" class="page-btn" id="prevPageBtn">السابق</button>
+          <span id="pageInfo" style="font-weight:700;">صفحة 1 من 1</span>
+          <button type="button" class="page-btn" id="nextPageBtn">التالي</button>
+          <button type="button" class="page-btn" id="lastPageBtn">الأخيرة «</button>
+        </div>
+        <button type="button" class="link-danger" id="clearDbBtn" style="display:none;">مسح القاعدة بالكامل</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة إضافة / تعديل معلم -->
+  <div class="modal-backdrop" id="teacherModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="modalTitle">بيانات المعلم</h2>
+        <button type="button" class="modal-close" id="closeModalBtn" aria-label="إغلاق">✕</button>
+      </div>
+      <form id="teacherForm">
+        <div class="grid-3">
+          <div class="field"><label>الاسم *</label><input type="text" id="t_name" required /></div>
+          <div class="field">
+            <label>المرحلة</label>
+            <select id="t_stage">
+              <option value="ابتدائي">ابتدائي</option>
+              <option value="إعدادي">إعدادي</option>
+              <option value="ثانوي">ثانوي</option>
+            </select>
+          </div>
+          <div class="field"><label>المدرسة</label><input type="text" id="t_school" /></div>
+          <div class="field"><label>الإدارة التعليمية</label><input type="text" id="t_admin" /></div>
+          <div class="field"><label>كود المعلم</label><input type="text" id="t_code" /></div>
+          <div class="field"><label>الرقم القومي</label><input type="text" id="t_nid" /></div>
+          <div class="field">
+            <label>وظيفة الكادر</label>
+            <input type="text" id="t_role" list="roleSuggestions" placeholder="مثال: معلم أول أ" />
+            <datalist id="roleSuggestions">
+              <option value="معلم مساعد"></option>
+              <option value="معلم"></option>
+              <option value="معلم أول"></option>
+              <option value="معلم أول أ"></option>
+              <option value="معلم خبير"></option>
+              <option value="معلم كبير"></option>
+            </datalist>
+          </div>
+          <div class="field"><label>المؤهل وتاريخه</label><input type="text" id="t_qual" /></div>
+          <div class="field"><label>تاريخ التعيين</label><input type="text" id="t_hire" /></div>
+          <div class="field"><label>تاريخ استلام العمل</label><input type="text" id="t_receive" /></div>
+          <div class="field"><label>الندب</label><input type="text" id="t_secondment" placeholder="إن وجد" /></div>
+          <div class="field"><label>تاريخ الميلاد</label><input type="text" id="t_birth" /></div>
+          <div class="field"><label>التليفون</label><input type="text" id="t_phone" /></div>
+          <div class="field" style="grid-column: 1 / -1;"><label>ملاحظات</label><input type="text" id="t_notes" /></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="cancelModalBtn">إلغاء</button>
+          <button type="submit" class="btn-success" id="saveTeacherBtn">حفظ البيانات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- نافذة معاينة واستيراد Excel -->
+  <div class="modal-backdrop" id="importModal">
+    <div class="modal" style="max-width:920px;">
+      <div class="modal-head">
+        <h2>استيراد بيانات المعلمين من ملف Excel</h2>
+        <button type="button" class="modal-close" id="closeImportModalX" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div id="importFileInfo" style="margin-bottom:10px; font-size:0.88rem; font-weight:700; color:var(--primary);"></div>
+
+      <div class="grid-3" style="margin-bottom:12px;">
+        <div class="field">
+          <label for="imp_sheetSelect">ورقة العمل (Sheet)</label>
+          <select id="imp_sheetSelect"></select>
+        </div>
+        <div class="field">
+          <label for="imp_mode">طريقة الاستيراد</label>
+          <select id="imp_mode">
+            <option value="merge">دمج وتحديث الموجودين وإضافة الجدد</option>
+            <option value="replace">استبدال قاعدة البيانات بالكامل</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="imp_defaultStage">المرحلة الافتراضية (عند عدم وجودها)</label>
+          <select id="imp_defaultStage">
+            <option value="ابتدائي">ابتدائي</option>
+            <option value="إعدادي">إعدادي</option>
+            <option value="ثانوي">ثانوي</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="font-weight:700; font-size:0.86rem; color:var(--primary); margin-bottom:6px;">مطابقة الأعمدة (تم التعرف تلقائياً — يمكنك التعديل)</div>
+        <div class="grid-3" id="imp_mappingGrid"></div>
+      </div>
+
+      <div class="check-field" style="margin-bottom:12px; background:var(--primary-soft); border-color:var(--border-strong);">
+        <input type="checkbox" id="imp_saveCloudNow" checked />
+        <label for="imp_saveCloudNow" style="color:var(--primary);">حفظ القاعدة تلقائياً على السحابة (Google Drive) فور الاستيراد</label>
+      </div>
+
+      <div id="imp_previewWrap" class="table-wrap" style="max-height:220px; border:1px solid var(--border); border-radius:8px;">
+        <table>
+          <thead id="imp_previewHead"></thead>
+          <tbody id="imp_previewBody"></tbody>
+        </table>
+      </div>
+      <div id="imp_previewMeta" style="font-size:0.8rem; color:var(--muted); margin-top:6px;"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="closeImportModalBtn">إلغاء</button>
+        <button type="button" class="btn-success" id="confirmImportBtn">تأكيد الاستيراد</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzsyCxz03FCmmWFAPiE11K5vzou9B2hiIowJgkJJrrZ8CH0Jx2jJHSrK9UEjwjRhnAU/exec';
+    const LS_KEY = 'sb_teachers_db_v1';
+    const SCHOOLS_LS = 'sb_schools_list_v2';
+    const SCHOOL_DATA_PREFIX = 'sb_school_data_v2_';
+    const STAGES = ['ابتدائي', 'إعدادي', 'ثانوي'];
+    const PAGE_SIZE = 50;
+
+    const FIELD_DEFS = [
+      { key: 'name', label: 'الاسم *', patterns: ['الاسم', 'اسم المعلم', 'اسم', 'name', 'teacher name'] },
+      { key: 'stage', label: 'المرحلة', patterns: ['المرحله', 'مرحله', 'stage'] },
+      { key: 'school', label: 'المدرسة', patterns: ['المدرسه', 'اسم المدرسه', 'مدرسه', 'school'] },
+      { key: 'admin', label: 'الإدارة التعليمية', patterns: ['الاداره', 'الاداره التعليميه', 'اداره', 'admin'] },
+      { key: 'code', label: 'كود المعلم', patterns: ['كود المعلم', 'الكود', 'كود', 'code'] },
+      { key: 'nid', label: 'الرقم القومي', patterns: ['الرقم القومي', 'رقم قومي', 'القومي', 'nid', 'national id'] },
+      { key: 'role', label: 'وظيفة الكادر', patterns: ['وظيفه الكادر', 'الكادر', 'الوظيفه', 'المسمي الوظيفي', 'role', 'cadre'] },
+      { key: 'qual', label: 'المؤهل وتاريخه', patterns: ['المؤهل وتاريخه', 'المؤهل', 'qualification', 'qual'] },
+      { key: 'hire', label: 'تاريخ التعيين', patterns: ['تاريخ التعيين', 'التعيين', 'hire'] },
+      { key: 'receive', label: 'تاريخ استلام العمل', patterns: ['تاريخ استلام العمل', 'استلام العمل', 'تاريخ الاستلام', 'receive'] },
+      { key: 'secondment', label: 'الندب', patterns: ['الندب', 'ندب', 'secondment'] },
+      { key: 'birth', label: 'تاريخ الميلاد', patterns: ['تاريخ الميلاد', 'الميلاد', 'birth'] },
+      { key: 'phone', label: 'التليفون', patterns: ['التليفون', 'تليفون', 'الهاتف', 'الموبايل', 'المحمول', 'phone', 'mobile'] },
+      { key: 'notes', label: 'ملاحظات', patterns: ['ملاحظات', 'ملاحظه', 'notes'] }
+    ];
+
+    let teachers = [];
+    let updatedAt = 0;
+    let dirty = false;
+    let saving = false;
+    let currentPage = 1;
+    let editingId = null;
+    let schoolLinkMap = new Map();
+    let pushTimer = null;
+
+    // حالة استيراد Excel
+    let impWorkbook = null;
+    let impRows = [];
+    let impHeaders = [];
+
+    const $ = (id) => document.getElementById(id);
+
+    function escHtml(v) {
+      return String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function digitsOnly(v) {
+      return String(v || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D+/g, '');
+    }
+
+    function normAr(v) {
+      return String(v || '')
+        .trim()
+        .replace(/[إأآا]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/\s+/g, ' ')
+        .toLowerCase();
+    }
+
+    function normStage(v, fallback = 'ابتدائي') {
+      const s = normAr(v);
+      if (s.includes('ثانوي')) return 'ثانوي';
+      if (s.includes('اعدادي')) return 'إعدادي';
+      if (s.includes('ابتدائي')) return 'ابتدائي';
+      return STAGES.includes(fallback) ? fallback : 'ابتدائي';
+    }
+
+    function fmtExcelVal(v) {
+      if (v === null || v === undefined) return '';
+      if (v instanceof Date && !isNaN(v.getTime())) {
+        return `${v.getDate()}/${v.getMonth() + 1}/${v.getFullYear()}`;
+      }
+      return String(v).trim();
+    }
+
+    if (localStorage.getItem('warmEyeMode') === '1') document.body.classList.add('warm-eye');
+    $('eyeModeBtn').addEventListener('click', () => {
+      document.body.classList.toggle('warm-eye');
+      localStorage.setItem('warmEyeMode', document.body.classList.contains('warm-eye') ? '1' : '0');
+    });
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+
+    function showAlert(type, title, msg, showSaveBtn = false) {
+      const box = $('driveAlert');
+      box.className = `alert-box show ${type}`;
+      $('driveAlertTitle').textContent = title;
+      $('driveAlertMsg').textContent = msg;
+      $('driveAlertSave').style.display = showSaveBtn ? 'inline-block' : 'none';
+    }
+
+    function hideAlert() {
+      $('driveAlert').className = 'alert-box';
+    }
+
+    function setCloudMode(mode, text) {
+      const badge = $('syncBadge');
+      badge.className = 'sync-badge-btn';
+      if (mode === 'cloud') {
+        badge.classList.add('synced');
+        badge.textContent = text || '☁ متزامن مع السحابة';
+      } else if (mode === 'local') {
+        badge.classList.add('pending');
+        badge.textContent = text || '● تعديلات بانتظار الحفظ';
+      } else if (mode === 'saving') {
+        badge.textContent = text || '⟳ جاري الحفظ...';
+      } else if (mode === 'error') {
+        badge.classList.add('error');
+        badge.textContent = text || '⚠ تعذر الاتصال بالسحابة';
+      } else {
+        badge.textContent = text || '… جاري فحص المزامنة';
+      }
+    }
+
+    function normalizeRecord(t) {
+      if (!t || typeof t !== 'object') return null;
+      return {
+        id: String(t.id || ('t-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7))),
+        stage: normStage(t.stage, 'ابتدائي'),
+        name: String(t.name ?? '').trim(),
+        admin: String(t.admin ?? '').trim(),
+        school: String(t.school ?? '').trim(),
+        code: String(t.code ?? '').trim(),
+        qual: String(t.qual ?? '').trim(),
+        role: String(t.role ?? '').trim(),
+        hire: String(t.hire ?? '').trim(),
+        receive: String(t.receive ?? '').trim(),
+        secondment: String(t.secondment ?? '').trim(),
+        birth: String(t.birth ?? '').trim(),
+        nid: String(t.nid ?? '').trim(),
+        phone: String(t.phone ?? '').trim(),
+        notes: String(t.notes ?? '').trim()
+      };
+    }
+
+    function persistLocal() {
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          teachers,
+          updatedAt,
+          pendingCloud: dirty
+        }));
+      } catch (e) {
+        showAlert('error', 'تعذر الحفظ المحلي', 'امتلأت مساحة التخزين على المتصفح؛ احفظ مباشرة على السحابة.');
+      }
+    }
+
+    function loadLocal() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+        if (raw && Array.isArray(raw.teachers)) {
+          teachers = raw.teachers.map(normalizeRecord).filter(Boolean);
+          updatedAt = Number(raw.updatedAt) || 0;
+          dirty = Boolean(raw.pendingCloud);
+        }
+      } catch {}
+    }
+
+    function scheduleCloudPush() {
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(() => {
+        if (dirty && navigator.onLine) saveToCloud(false);
+      }, 1800);
+    }
+
+    async function loadFromCloud() {
+      if (!navigator.onLine) {
+        setCloudMode('local', 'وضع بدون إنترنت');
+        return;
+      }
+      try {
+        const res = await fetch(`${API_URL}?action=getTeachersDb`);
+        const data = await res.json();
+        if (data.error) {
+          if (String(data.error).includes('غير معروف')) {
+            setCloudMode('error', 'يتطلب تحديث كود Apps Script');
+            showAlert(
+              'warn',
+              'كود Google Apps Script يحتاج تحديثاً',
+              'تم إعداد الواجهة بنجاح، لكن رابط Google Script لا يحتوي بعد على إجراء getTeachersDb / saveTeachersDb. أضف الكود المرفق وأعد نشر المشروع.',
+              false
+            );
+            return;
+          }
+          throw new Error(data.error);
+        }
+
+        const remoteTs = Number(data.updatedAt) || 0;
+        const hasRemote = Boolean(data.exists && Array.isArray(data.teachers));
+        if (hasRemote) {
+          if (remoteTs > updatedAt) {
+            if (dirty) {
+              const useRemote = confirm('يوجد على السحابة نسخة أحدث من قاعدة بيانات المعلمين.\n\nاضغط «موافق» لتحميل النسخة السحابية أو «إلغاء» للإبقاء على تعديلاتك المحلية.');
+              if (!useRemote) {
+                setCloudMode('local');
+                showAlert('warn', 'تعديلات محلية غير محفوظة', 'اضغط «حفظ على السحابة» لرفع نسختك المحلية.', true);
+                return;
+              }
+            }
+            teachers = data.teachers.map(normalizeRecord).filter(Boolean);
+            updatedAt = remoteTs;
+            dirty = false;
+            persistLocal();
+            renderAll();
+          }
+          setCloudMode('cloud');
+          if (!dirty) hideAlert();
+        } else {
+          if (dirty && teachers.length) {
+            setCloudMode('local');
+            showAlert('warn', 'بيانات محلية غير مرفوعة', 'اضغط «حفظ على السحابة» لحفظ القاعدة في Google Drive.', true);
+          } else {
+            setCloudMode('cloud', 'السحابة جاهزة (فارغة)');
+          }
+        }
+      } catch (err) {
+        setCloudMode('error');
+        showAlert('error', 'تعذر الاتصال بالسحابة', err.message || 'تحقق من اتصال الإنترنت.');
+      }
+    }
+
+    async function saveToCloud(interactive = true) {
+      if (saving) return false;
+      if (!navigator.onLine) {
+        setCloudMode('local', 'بدون إنترنت — محفوظ محلياً');
+        if (interactive) showAlert('warn', 'لا يوجد اتصال بالإنترنت', 'البيانات محفوظة محلياً وسيتم رفعها عند عودة الاتصال.');
+        return false;
+      }
+
+      saving = true;
+      const sentTs = updatedAt || Date.now();
+      updatedAt = sentTs;
+      setCloudMode('saving');
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'saveTeachersDb',
+            teachers,
+            updatedAt: sentTs
+          })
+        });
+        const data = await res.json();
+        saving = false;
+        if (data.error) {
+          if (String(data.error).includes('غير معروف')) {
+            setCloudMode('error', 'يتطلب تحديث كود Apps Script');
+            showAlert('warn', 'كود Google Apps Script يحتاج تحديثاً', 'أضف دالتي getTeachersDb و saveTeachersDb في مشروع Apps Script وأعد نشره ليتم الحفظ على السحابة.', false);
+            return false;
+          }
+          throw new Error(data.error);
+        }
+
+        if (updatedAt !== sentTs) {
+          dirty = true;
+          persistLocal();
+          setCloudMode('local');
+          scheduleCloudPush();
+          return false;
+        }
+
+        dirty = false;
+        persistLocal();
+        setCloudMode('cloud');
+        if (interactive) {
+          showAlert('success', '✓ تم الحفظ على السحابة بنجاح', `تم حفظ بيانات (${teachers.length}) معلم على Google Drive.`);
+          setTimeout(() => { if (!dirty) hideAlert(); }, 5000);
+        } else {
+          hideAlert();
+        }
+        return true;
+      } catch (err) {
+        saving = false;
+        setCloudMode('error');
+        showAlert('error', 'فشل الحفظ على السحابة', err.message || 'حاول مرة أخرى.', true);
+        return false;
+      }
+    }
+
+    // ------------------------------------------------------------
+    // ربط المعلمين بملفات المدارس المخزنة محلياً
+    // ------------------------------------------------------------
+    function buildSchoolLinkMap() {
+      schoolLinkMap = new Map();
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(SCHOOLS_LS) || '[]'); } catch {}
+      list.forEach((s) => {
+        try {
+          const data = JSON.parse(localStorage.getItem(SCHOOL_DATA_PREFIX + s.id) || 'null');
+          if (!data || !Array.isArray(data.teachers)) return;
+          data.teachers.forEach((t) => {
+            const schoolName = (data.info && data.info['اسم المدرسة']) || s.name || '';
+            const code = digitsOnly(t['كود المعلم']);
+            const nid = digitsOnly(t['الرقم القومي']);
+            const nameKey = normAr(t['الاسم']);
+            if (code) schoolLinkMap.set('c:' + code, schoolName);
+            if (nid && nid.length >= 10) schoolLinkMap.set('n:' + nid, schoolName);
+            if (nameKey) schoolLinkMap.set('k:' + nameKey, schoolName);
+          });
+        } catch {}
+      });
+    }
+
+    function getLinkedSchool(t) {
+      const code = digitsOnly(t.code);
+      if (code && schoolLinkMap.has('c:' + code)) return schoolLinkMap.get('c:' + code);
+      const nid = digitsOnly(t.nid);
+      if (nid && nid.length >= 10 && schoolLinkMap.has('n:' + nid)) return schoolLinkMap.get('n:' + nid);
+      const key = normAr(t.name);
+      if (key && schoolLinkMap.has('k:' + key)) return schoolLinkMap.get('k:' + key);
+      return '';
+    }
+
+    async function refreshSchoolLinksFromCloud() {
+      if (!navigator.onLine) {
+        buildSchoolLinkMap();
+        renderAll();
+        return;
+      }
+      showAlert('info', 'جاري قراءة ملفات المدارس...', 'يتم تحديث حالة الربط من Google Drive.');
+      try {
+        const res = await fetch(`${API_URL}?action=listSchools`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        const list = data.schools || [];
+        localStorage.setItem(SCHOOLS_LS, JSON.stringify(list));
+        for (const s of list) {
+          try {
+            const sr = await fetch(`${API_URL}?action=getSchoolData&fileId=${encodeURIComponent(s.id)}`);
+            const sd = await sr.json();
+            if (!sd.error) localStorage.setItem(SCHOOL_DATA_PREFIX + s.id, JSON.stringify(sd));
+          } catch {}
+        }
+        buildSchoolLinkMap();
+        renderAll();
+        showAlert('success', 'تم تحديث الربط بنجاح', `تمت قراءة (${list.length}) مدرسة.`);
+        setTimeout(() => { if (!dirty) hideAlert(); }, 4000);
+      } catch (err) {
+        showAlert('error', 'تعذر تحديث ملفات المدارس', err.message);
+      }
+    }
+
+    // مزامنة بيانات المعلمين المحدثة مع ملفات المدارس
+    function cadreOfRole(role) {
+      const s = String(role || '').trim();
+      if (s.includes('كبير')) return 'معلم كبير';
+      if (s.includes('خبير')) return 'معلم خبير';
+      if (s.includes('أول أ') || s.includes('اول أ') || s.includes('أول ا') || s.includes('اول ا')) return 'معلم أول أ';
+      if (s.includes('أول') || s.includes('اول')) return 'معلم أول';
+      if (s.includes('مساعد')) return 'معلم مساعد';
+      if (s.includes('معلم')) return 'معلم';
+      return '';
+    }
+
+    async function syncDbWithSchools() {
+      if (!teachers.length) {
+        alert('قاعدة بيانات المعلمين فارغة.');
+        return;
+      }
+      if (!navigator.onLine) {
+        alert('المزامنة مع ملفات المدارس تتطلب اتصالاً بالإنترنت.');
+        return;
+      }
+      if (!confirm('سيتم فحص جميع ملفات المدارس وتحديث بيانات المعلمين المطابقين (الاسم، الكادر، الكود، الرقم القومي، التليفون، الميلاد، التعيين، المؤهل) لتطابق قاعدة البيانات. هل تريد المتابعة؟')) return;
+
+      showAlert('info', 'جاري المزامنة مع المدارس...', 'يرجى الانتظار لحين تحديث ملفات المدارس.');
+      try {
+        const res = await fetch(`${API_URL}?action=listSchools`);
+        const listData = await res.json();
+        if (listData.error) throw new Error(listData.error);
+        const list = listData.schools || [];
+        let updatedSchools = 0;
+        let updatedTeachers = 0;
+
+        for (const s of list) {
+          const sr = await fetch(`${API_URL}?action=getSchoolData&fileId=${encodeURIComponent(s.id)}`);
+          const sd = await sr.json();
+          if (sd.error || !Array.isArray(sd.teachers) || !sd.teachers.length) continue;
+
+          let changed = false;
+          const nextTeachers = sd.teachers.map((row) => {
+            const c = digitsOnly(row['كود المعلم']);
+            const n = digitsOnly(row['الرقم القومي']);
+            const k = normAr(row['الاسم']);
+            const match =
+              (c && teachers.find((t) => digitsOnly(t.code) === c)) ||
+              (n && n.length >= 10 && teachers.find((t) => digitsOnly(t.nid) === n)) ||
+              (k && teachers.find((t) => normAr(t.name) === k));
+            if (!match) return row;
+
+            const updated = { ...row };
+            const mapped = {
+              'الاسم': match.name,
+              'كود المعلم': match.code,
+              'الرقم القومي': match.nid,
+              'التليفون': match.phone,
+              'تاريخ الميلاد': match.birth,
+              'تاريخ التعيين': match.hire,
+              'المؤهل وتاريخه': match.qual
+            };
+            const cadre = cadreOfRole(match.role);
+            if (cadre) mapped['وظيفة الكادر'] = cadre;
+
+            let rowChanged = false;
+            Object.entries(mapped).forEach(([col, val]) => {
+              if (val && String(updated[col] || '').trim() !== String(val).trim()) {
+                updated[col] = val;
+                rowChanged = true;
+              }
+            });
+            if (rowChanged) {
+              changed = true;
+              updatedTeachers++;
+            }
+            return updated;
+          });
+
+          if (changed) {
+            await fetch(API_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'saveSchoolData',
+                fileId: s.id,
+                info: sd.info || {},
+                grades: sd.grades || [],
+                cadreSummary: sd.cadreSummary || {},
+                teachers: nextTeachers
+              })
+            });
+            sd.teachers = nextTeachers;
+            localStorage.setItem(SCHOOL_DATA_PREFIX + s.id, JSON.stringify(sd));
+            updatedSchools++;
+          }
+        }
+
+        buildSchoolLinkMap();
+        renderAll();
+        showAlert('success', 'تمت المزامنة بنجاح', `تم تحديث (${updatedTeachers}) معلم داخل (${updatedSchools}) مدرسة.`);
+      } catch (err) {
+        showAlert('error', 'فشلت المزامنة', err.message);
+      }
+    }
+
+    // ------------------------------------------------------------
+    // الفلاتر والعرض
+    // ------------------------------------------------------------
+    function populateSchoolFilter() {
+      const sel = $('fSchool');
+      const current = sel.value;
+      const schools = [...new Set(teachers.map((t) => t.school).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
+      sel.innerHTML = '<option value="">كل المدارس</option>';
+      schools.forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        sel.appendChild(opt);
+      });
+      sel.value = schools.includes(current) ? current : '';
+      $('kpiSchoolsCount').textContent = schools.length;
+    }
+
+    function getFilteredTeachers() {
+      const q = normAr($('fSearch').value);
+      const qDigits = digitsOnly($('fSearch').value);
+      const stage = $('fStage').value;
+      const role = $('fRole').value;
+      const school = $('fSchool').value;
+      const link = $('fLink').value;
+
+      return teachers.filter((t) => {
+        if (stage && t.stage !== stage) return false;
+        if (school && t.school !== school) return false;
+        if (role && !String(t.role || '').includes(role)) return false;
+        const linkedSchool = getLinkedSchool(t);
+        if (link === 'linked' && !linkedSchool) return false;
+        if (link === 'unlinked' && linkedSchool) return false;
+        if (q) {
+          const hay = normAr(`${t.name} ${t.school} ${t.admin} ${t.role} ${t.notes}`);
+          const dHay = `${digitsOnly(t.code)} ${digitsOnly(t.nid)} ${digitsOnly(t.phone)}`;
+          if (!hay.includes(q) && !(qDigits && dHay.includes(qDigits))) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderAll() {
+      populateSchoolFilter();
+      const filtered = getFilteredTeachers();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      if (currentPage < 1) currentPage = 1;
+
+      const start = (currentPage - 1) * PAGE_SIZE;
+      const slice = filtered.slice(start, start + PAGE_SIZE);
+
+      const linkedCount = teachers.filter((t) => Boolean(getLinkedSchool(t))).length;
+      $('kpiTotal').textContent = teachers.length;
+      $('kpiFiltered').textContent = filtered.length;
+      $('kpiLinked').textContent = linkedCount;
+      $('clearDbBtn').style.display = teachers.length ? 'inline-block' : 'none';
+      $('tableMeta').textContent = filtered.length
+        ? `عرض ${start + 1} - ${Math.min(start + PAGE_SIZE, filtered.length)} من أصل ${filtered.length}`
+        : 'لا توجد سجلات';
+      $('pageInfo').textContent = `صفحة ${currentPage} من ${totalPages}`;
+      $('firstPageBtn').disabled = currentPage <= 1;
+      $('prevPageBtn').disabled = currentPage <= 1;
+      $('nextPageBtn').disabled = currentPage >= totalPages;
+      $('lastPageBtn').disabled = currentPage >= totalPages;
+
+      const tbody = $('teachersBody');
+      if (!slice.length) {
+        tbody.innerHTML = teachers.length
+          ? '<tr><td colspan="17" style="padding:20px; color:var(--muted);">لا توجد نتائج مطابقة للفلاتر الحالية.</td></tr>'
+          : '<tr><td colspan="17" style="padding:24px; color:var(--muted);">قاعدة بيانات المعلمين فارغة حالياً — اضغط «استيراد ملف Excel» أو «+ إضافة معلم» للبدء.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = slice.map((t, i) => {
+        const linkedSchool = getLinkedSchool(t);
+        const linkBadge = linkedSchool
+          ? `<span class="badge-linked" title="${escHtml(linkedSchool)}">مربوط</span>`
+          : '<span class="badge-unlinked">غير مربوط</span>';
+        return `
+          <tr>
+            <td>${start + i + 1}</td>
+            <td style="text-align:right; font-weight:700;">${escHtml(t.name)}</td>
+            <td>${escHtml(t.stage)}</td>
+            <td>${escHtml(t.school)}</td>
+            <td>${escHtml(t.admin)}</td>
+            <td>${escHtml(t.code)}</td>
+            <td>${escHtml(t.nid)}</td>
+            <td>${escHtml(t.role)}</td>
+            <td>${escHtml(t.qual)}</td>
+            <td>${escHtml(t.hire)}</td>
+            <td>${escHtml(t.receive)}</td>
+            <td>${escHtml(t.secondment)}</td>
+            <td>${escHtml(t.birth)}</td>
+            <td>${escHtml(t.phone)}</td>
+            <td>${escHtml(t.notes)}</td>
+            <td>${linkBadge}</td>
+            <td class="no-print">
+              <button type="button" class="btn-edit" data-act="edit" data-id="${escHtml(t.id)}">تعديل</button>
+              <button type="button" class="btn-danger" data-act="del" data-id="${escHtml(t.id)}">حذف</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('[data-act="edit"]').forEach((b) => {
+        b.addEventListener('click', () => openTeacherModal(b.dataset.id));
+      });
+      tbody.querySelectorAll('[data-act="del"]').forEach((b) => {
+        b.addEventListener('click', () => deleteTeacher(b.dataset.id));
+      });
+    }
+
+    function markChanged() {
+      updatedAt = Date.now();
+      dirty = true;
+      persistLocal();
+      setCloudMode('local');
+      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'سيتم الحفظ تلقائياً أو اضغط «حفظ على السحابة».', true);
+      scheduleCloudPush();
+    }
+
+    // ------------------------------------------------------------
+    // إضافة / تعديل / حذف معلم
+    // ------------------------------------------------------------
+    function openTeacherModal(id) {
+      editingId = id || null;
+      const t = editingId ? teachers.find((x) => x.id === editingId) : null;
+      $('modalTitle').textContent = t ? 'تعديل بيانات معلم' : 'إضافة معلم جديد';
+      $('t_name').value = t ? t.name : '';
+      $('t_stage').value = t ? t.stage : 'ابتدائي';
+      $('t_school').value = t ? t.school : '';
+      $('t_admin').value = t ? t.admin : '';
+      $('t_code').value = t ? t.code : '';
+      $('t_nid').value = t ? t.nid : '';
+      $('t_role').value = t ? t.role : '';
+      $('t_qual').value = t ? t.qual : '';
+      $('t_hire').value = t ? t.hire : '';
+      $('t_receive').value = t ? t.receive : '';
+      $('t_secondment').value = t ? t.secondment : '';
+      $('t_birth').value = t ? t.birth : '';
+      $('t_phone').value = t ? t.phone : '';
+      $('t_notes').value = t ? t.notes : '';
+      $('teacherModal').classList.add('open');
+    }
+
+    function closeTeacherModal() { $('teacherModal').classList.remove('open'); }
+    $('addTeacherBtn').addEventListener('click', () => openTeacherModal(null));
+    $('closeModalBtn').addEventListener('click', closeTeacherModal);
+    $('cancelModalBtn').addEventListener('click', closeTeacherModal);
+
+    $('teacherForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('t_name').value.trim();
+      if (!name) { alert('برجاء إدخال اسم المعلم'); return; }
+      const rec = normalizeRecord({
+        id: editingId || undefined,
+        name,
+        stage: $('t_stage').value,
+        school: $('t_school').value.trim(),
+        admin: $('t_admin').value.trim(),
+        code: $('t_code').value.trim(),
+        nid: $('t_nid').value.trim(),
+        role: $('t_role').value.trim(),
+        qual: $('t_qual').value.trim(),
+        hire: $('t_hire').value.trim(),
+        receive: $('t_receive').value.trim(),
+        secondment: $('t_secondment').value.trim(),
+        birth: $('t_birth').value.trim(),
+        phone: $('t_phone').value.trim(),
+        notes: $('t_notes').value.trim()
+      });
+
+      if (editingId) {
+        const idx = teachers.findIndex((x) => x.id === editingId);
+        if (idx >= 0) teachers[idx] = rec;
+      } else {
+        teachers.unshift(rec);
+      }
+
+      closeTeacherModal();
+      markChanged();
+      renderAll();
+    });
+
+    function deleteTeacher(id) {
+      const t = teachers.find((x) => x.id === id);
+      if (!t) return;
+      if (!confirm(`هل تريد حذف "${t.name}" من قاعدة البيانات؟`)) return;
+      teachers = teachers.filter((x) => x.id !== id);
+      markChanged();
+      renderAll();
+    }
+
+    $('clearDbBtn').addEventListener('click', () => {
+      if (!confirm('هل أنت متأكد من مسح قاعدة بيانات المعلمين بالكامل؟')) return;
+      teachers = [];
+      markChanged();
+      renderAll();
+    });
+
+    // ------------------------------------------------------------
+    // استيراد ملف Excel (SheetJS محلياً)
+    // ------------------------------------------------------------
+    function guessHeaderIndex(headers, patterns) {
+      const normHeaders = headers.map((h) => normAr(h));
+      for (const p of patterns) {
+        const np = normAr(p);
+        const exact = normHeaders.findIndex((h) => h === np);
+        if (exact >= 0) return exact;
+      }
+      for (const p of patterns) {
+        const np = normAr(p);
+        const partial = normHeaders.findIndex((h) => h && (h.includes(np) || np.includes(h)));
+        if (partial >= 0) return partial;
+      }
+      return -1;
+    }
+
+    function loadSheetIntoPreview(sheetName) {
+      const ws = impWorkbook.Sheets[sheetName];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, dateNF: 'd/m/yyyy' });
+      // البحث عن أول صف يحتوي على عناوين (≥ 2 خلايا غير فارغة)
+      let headerRowIdx = 0;
+      for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+        const nonEmpty = (matrix[i] || []).filter((c) => String(c || '').trim() !== '').length;
+        if (nonEmpty >= 2) { headerRowIdx = i; break; }
+      }
+      impHeaders = (matrix[headerRowIdx] || []).map((h, idx) => String(h || '').trim() || `عمود ${idx + 1}`);
+      impRows = matrix.slice(headerRowIdx + 1).filter((row) => row && row.some((c) => String(c || '').trim() !== ''));
+
+      const grid = $('imp_mappingGrid');
+      grid.innerHTML = '';
+      FIELD_DEFS.forEach((f) => {
+        const guessed = guessHeaderIndex(impHeaders, f.patterns);
+        const div = document.createElement('div');
+        div.className = 'field';
+        const opts = ['<option value="-1">— غير موجود —</option>']
+          .concat(impHeaders.map((h, idx) => `<option value="${idx}"${idx === guessed ? ' selected' : ''}>${escHtml(h)}</option>`))
+          .join('');
+        div.innerHTML = `<label>${escHtml(f.label)}</label><select data-map-key="${f.key}">${opts}</select>`;
+        grid.appendChild(div);
+      });
+
+      grid.querySelectorAll('select').forEach((s) => s.addEventListener('change', renderImportPreview));
+      renderImportPreview();
+    }
+
+    function getCurrentMapping() {
+      const map = {};
+      $('imp_mappingGrid').querySelectorAll('select[data-map-key]').forEach((s) => {
+        map[s.dataset.mapKey] = Number(s.value);
+      });
+      return map;
+    }
+
+    function renderImportPreview() {
+      const map = getCurrentMapping();
+      const head = $('imp_previewHead');
+      const body = $('imp_previewBody');
+      const previewFields = ['name', 'stage', 'school', 'code', 'nid', 'role', 'phone'];
+      head.innerHTML = '<tr>' + previewFields.map((k) => {
+        const def = FIELD_DEFS.find((d) => d.key === k);
+        return `<th>${escHtml(def ? def.label.replace(' *', '') : k)}</th>`;
+      }).join('') + '</tr>';
+
+      const defaultStage = $('imp_defaultStage').value;
+      const sample = impRows.slice(0, 6);
+      body.innerHTML = sample.map((row) => '<tr>' + previewFields.map((k) => {
+        const idx = map[k];
+        let val = idx >= 0 ? fmtExcelVal(row[idx]) : '';
+        if (k === 'stage' && !val) val = defaultStage;
+        return `<td>${escHtml(val)}</td>`;
+      }).join('') + '</tr>').join('');
+
+      const nameIdx = map.name;
+      const validCount = nameIdx >= 0 ? impRows.filter((r) => String(r[nameIdx] || '').trim() !== '').length : 0;
+      $('imp_previewMeta').textContent = nameIdx >= 0
+        ? `تم قراءة ${impRows.length} صف — منها ${validCount} صف صالح (يحتوي على اسم معلم). يتم عرض أول ${sample.length} صفوف للمعاينة.`
+        : '⚠ يرجى تحديد عمود «الاسم» للمتابعة.';
+      $('confirmImportBtn').disabled = validCount === 0;
+    }
+
+    $('imp_defaultStage').addEventListener('change', renderImportPreview);
+    $('imp_sheetSelect').addEventListener('change', (e) => loadSheetIntoPreview(e.target.value));
+
+    $('importExcelBtn').addEventListener('click', () => {
+      if (typeof XLSX === 'undefined') {
+        alert('تعذر تحميل مكتبة قراءة Excel. أعد تحميل الصفحة وحاول مرة أخرى.');
+        return;
+      }
+      $('excelFileInput').value = '';
+      $('excelFileInput').click();
+    });
+
+    $('excelFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        impWorkbook = XLSX.read(buf, { type: 'array', cellDates: true });
+        if (!impWorkbook.SheetNames.length) throw new Error('الملف لا يحتوي على أي أوراق عمل.');
+
+        $('importFileInfo').textContent = `الملف المختار: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+        const sheetSel = $('imp_sheetSelect');
+        sheetSel.innerHTML = impWorkbook.SheetNames.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('');
+        loadSheetIntoPreview(impWorkbook.SheetNames[0]);
+        $('importModal').classList.add('open');
+      } catch (err) {
+        alert('تعذر قراءة ملف Excel: ' + err.message);
+      }
+    });
+
+    function closeImportModal() { $('importModal').classList.remove('open'); }
+    $('closeImportModalBtn').addEventListener('click', closeImportModal);
+    $('closeImportModalX').addEventListener('click', closeImportModal);
+
+    $('confirmImportBtn').addEventListener('click', async () => {
+      const map = getCurrentMapping();
+      if (map.name < 0) { alert('يرجى تحديد عمود الاسم'); return; }
+      const mode = $('imp_mode').value;
+      const defaultStage = $('imp_defaultStage').value;
+      const saveNow = $('imp_saveCloudNow').checked;
+
+      const imported = [];
+      impRows.forEach((row) => {
+        const name = fmtExcelVal(row[map.name]);
+        if (!name) return;
+        const obj = { name };
+        FIELD_DEFS.forEach((f) => {
+          if (f.key === 'name') return;
+          obj[f.key] = map[f.key] >= 0 ? fmtExcelVal(row[map[f.key]]) : '';
+        });
+        obj.stage = normStage(obj.stage, defaultStage);
+        imported.push(normalizeRecord(obj));
+      });
+
+      if (!imported.length) {
+        alert('لم يتم العثور على صفوف صالحة للاستيراد.');
+        return;
+      }
+
+      let added = 0, updated = 0;
+      if (mode === 'replace') {
+        teachers = imported;
+        added = imported.length;
+      } else {
+        imported.forEach((rec) => {
+          const c = digitsOnly(rec.code);
+          const n = digitsOnly(rec.nid);
+          const k = normAr(rec.name);
+          const existingIdx = teachers.findIndex((t) =>
+            (c && digitsOnly(t.code) === c) ||
+            (n && n.length >= 10 && digitsOnly(t.nid) === n) ||
+            (k && normAr(t.name) === k)
+          );
+          if (existingIdx >= 0) {
+            const cur = teachers[existingIdx];
+            const merged = { ...cur };
+            FIELD_DEFS.forEach((f) => {
+              if (rec[f.key]) merged[f.key] = rec[f.key];
+            });
+            teachers[existingIdx] = merged;
+            updated++;
+          } else {
+            teachers.push(rec);
+            added++;
+          }
+        });
+      }
+
+      closeImportModal();
+      updatedAt = Date.now();
+      dirty = true;
+      persistLocal();
+      currentPage = 1;
+      renderAll();
+
+      if (saveNow) {
+        const ok = await saveToCloud(true);
+        if (ok) {
+          showAlert('success', '✓ تم الاستيراد والحفظ على السحابة', `تمت إضافة (${added}) معلم وتحديث (${updated}) معلم، وحُفظت القاعدة بالكامل على Google Drive.`);
+        } else {
+          showAlert('warn', 'تم الاستيراد محلياً', `تمت إضافة (${added}) وتحديث (${updated}) معلم على الجهاز. اضغط «حفظ على السحابة» لرفعها بعد تحديث Google Apps Script.`, true);
+        }
+      } else {
+        setCloudMode('local');
+        showAlert('info', 'تم الاستيراد محلياً', `تمت إضافة (${added}) معلم وتحديث (${updated}) معلم — اضغط «حفظ على السحابة» للحفظ على Drive.`, true);
+      }
+    });
+
+    // ------------------------------------------------------------
+    // تصدير Excel (.xlsx)
+    // ------------------------------------------------------------
+    $('exportExcelBtn').addEventListener('click', () => {
+      const list = getFilteredTeachers();
+      if (!list.length) {
+        alert('لا توجد بيانات لتصديرها.');
+        return;
+      }
+      if (typeof XLSX === 'undefined') {
+        alert('مكتبة التصدير غير جاهزة.');
+        return;
+      }
+      const rows = list.map((t, i) => ({
+        'م': i + 1,
+        'الاسم': t.name,
+        'المرحلة': t.stage,
+        'المدرسة': t.school,
+        'الإدارة التعليمية': t.admin,
+        'كود المعلم': t.code,
+        'الرقم القومي': t.nid,
+        'وظيفة الكادر': t.role,
+        'المؤهل وتاريخه': t.qual,
+        'تاريخ التعيين': t.hire,
+        'تاريخ استلام العمل': t.receive,
+        'الندب': t.secondment,
+        'تاريخ الميلاد': t.birth,
+        'التليفون': t.phone,
+        'ملاحظات': t.notes
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'المعلمين');
+      XLSX.writeFile(wb, 'teachers-database.xlsx');
+    });
+
+    // ------------------------------------------------------------
+    // الأحداث والتشغيل
+    // ------------------------------------------------------------
+    ['fSearch', 'fStage', 'fRole', 'fSchool', 'fLink'].forEach((id) => {
+      $(id).addEventListener(id === 'fSearch' ? 'input' : 'change', () => {
+        currentPage = 1;
+        renderAll();
+      });
+    });
+
+    $('clearFiltersBtn').addEventListener('click', () => {
+      ['fSearch', 'fStage', 'fRole', 'fSchool', 'fLink'].forEach((id) => $(id).value = '');
+      currentPage = 1;
+      renderAll();
+    });
+
+    $('firstPageBtn').addEventListener('click', () => { currentPage = 1; renderAll(); });
+    $('prevPageBtn').addEventListener('click', () => { currentPage--; renderAll(); });
+    $('nextPageBtn').addEventListener('click', () => { currentPage++; renderAll(); });
+    $('lastPageBtn').addEventListener('click', () => {
+      currentPage = Math.max(1, Math.ceil(getFilteredTeachers().length / PAGE_SIZE));
+      renderAll();
+    });
+
+    $('saveDriveBtn').addEventListener('click', () => saveToCloud(true));
+    $('driveAlertSave').addEventListener('click', () => saveToCloud(true));
+    $('syncBadge').addEventListener('click', () => {
+      if (dirty) saveToCloud(true);
+      else loadFromCloud();
+    });
+    $('refreshLinksBtn').addEventListener('click', refreshSchoolLinksFromCloud);
+    $('syncSchoolsBtn').addEventListener('click', syncDbWithSchools);
+
+    window.addEventListener('online', () => {
+      if (dirty) saveToCloud(false);
+      else loadFromCloud();
+    });
+
+    // تشغيل الصفحة
+    loadLocal();
+    buildSchoolLinkMap();
+    renderAll();
+    if (dirty) {
+      setCloudMode('local');
+      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'اضغط «حفظ على السحابة» لمزامنة البيانات.', true);
+    }
+    loadFromCloud();
+  </script>
+</body>
+</html>

@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1c454c" />
+  <title>مدارس المشرف - ميزانية المدارس</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand-wrap">
+      <img src="icon-192.png" alt="" />
+      <h1>نظام متابعة ميزانية المدارس</h1>
+      <nav class="page-nav" aria-label="الصفحات">
+        <a class="page-link" href="index.html">ميزانية المدارس</a>
+        <a class="page-link" href="teachers.html">قاعدة بيانات المعلمين</a>
+        <a class="page-link active" href="supervisor-schools.html">مدارس المشرف</a>
+      </nav>
+    </div>
+    <div class="controls">
+      <button type="button" class="sync-badge-btn" id="syncBadge" title="اضغط للمزامنة مع السحابة">… جاري فحص المزامنة</button>
+      <button type="button" class="btn-success js-export-pdf" title="طباعة القائمة أو حفظها كملف PDF">تصدير PDF</button>
+      <button type="button" class="btn-warm" id="eyeModeBtn" title="تبديل درجة راحة العين">وضع دافئ</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card page-header-card no-print">
+      <div>
+        <h1>مدارس المشرف</h1>
+        <p>إدارة قائمة مدارس كل موجه موزعة حسب المرحلة التعليمية، مع إمكانية الجلب التلقائي من ملفات Drive وتصدير PDF.</p>
+      </div>
+      <div class="action-group">
+        <button type="button" class="btn-outline" id="pullFromDriveBtn" title="جلب مدارس الموجه الحالي من ملفات Google Drive">📥 جلب من ملفات الموجه</button>
+        <button type="button" class="btn-primary" id="saveDriveBtn" title="حفظ القائمة على السحابة الآن">☁ حفظ على السحابة</button>
+      </div>
+    </div>
+
+    <div class="alert-box no-print" id="driveAlert" role="status" aria-live="polite">
+      <div>
+        <strong id="driveAlertTitle"></strong>
+        <div id="driveAlertMsg" style="font-size:0.84rem; margin-top:2px;"></div>
+      </div>
+      <button type="button" class="btn-amber btn-sm" id="driveAlertSave" style="display:none;">حفظ على السحابة الآن</button>
+    </div>
+
+    <div class="card no-print">
+      <h2>بيانات القائمة واختيار الموجه</h2>
+      <div class="grid-3">
+        <div class="field">
+          <label for="sup_select">اختر اسم الموجه / المشرف</label>
+          <select id="sup_select"></select>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <input type="text" id="sup_newInput" class="field-inline-new" style="margin-top:0; flex:1;" placeholder="اكتب اسم الموجه الجديد" />
+            <button type="button" class="btn-success btn-sm" id="sup_addNewBtn" style="display:none;">إضافة</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="meta_year">العام الدراسي</label>
+          <input type="text" id="meta_year" placeholder="2026 / 2027" />
+        </div>
+        <div class="field">
+          <label for="meta_adminSupervisor">موجه أول / المشرف الإداري</label>
+          <input type="text" id="meta_adminSupervisor" placeholder="اختياري" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card no-print">
+      <h2>مدارس كل مرحلة</h2>
+      <div class="stage-columns" id="stageColumns"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;" class="no-print">
+        <h2 style="margin:0; border:none; padding:0;">معاينة القائمة وتصدير PDF</h2>
+        <button type="button" class="btn-success js-export-pdf">تصدير PDF</button>
+      </div>
+
+      <div class="sup-print-sheet" id="supPrintArea">
+        <div class="sup-print-title">
+          <h2 id="pr_title">مدارس المشرف</h2>
+          <div id="pr_year" style="font-size:0.95rem; font-weight:700;"></div>
+        </div>
+        <div class="sup-print-meta">
+          <div>اسم الموجه / المشرف: <span id="pr_supervisor">—</span></div>
+          <div>موجه أول / المشرف الإداري: <span id="pr_adminSupervisor">—</span></div>
+          <div>إجمالي المدارس: <span id="pr_totalCount">0</span></div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:6%;">م</th>
+              <th>الابتدائى</th>
+              <th>الإعدادى</th>
+              <th>الثانوى</th>
+            </tr>
+          </thead>
+          <tbody id="pr_tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzsyCxz03FCmmWFAPiE11K5vzou9B2hiIowJgkJJrrZ8CH0Jx2jJHSrK9UEjwjRhnAU/exec';
+    const LS_KEY = 'sb_supervisors_pages_v1';
+    const SCHOOLS_LS = 'sb_schools_list_v2';
+    const SCHOOL_DATA_PREFIX = 'sb_school_data_v2_';
+    const CUSTOM_SUP_LS = 'sb_custom_supervisors_v1';
+    const ACTIVE_FILTER_LS = 'sb_supervisor_filter_v2';
+    const NEW_SUP_VALUE = '__new__';
+
+    const STAGE_DEFS = [
+      { key: 'primary', label: 'الابتدائى', match: 'ابتدائي' },
+      { key: 'prep', label: 'الإعدادى', match: 'اعدادي' },
+      { key: 'secondary', label: 'الثانوى', match: 'ثانوي' }
+    ];
+
+    let bySupervisor = {};
+    let currentSupervisor = '';
+    let updatedAt = 0;
+    let dirty = false;
+    let saving = false;
+    let pushTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function escHtml(v) {
+      return String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function normAr(v) {
+      return String(v || '').trim().replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase();
+    }
+
+    function emptyEntry(name) {
+      return {
+        supervisorName: String(name || '').trim(),
+        year: '2026 / 2027',
+        adminSupervisor: '',
+        lists: { primary: [], prep: [], secondary: [] }
+      };
+    }
+
+    function normalizeEntry(raw, fallbackName = '') {
+      if (!raw || typeof raw !== 'object') return emptyEntry(fallbackName);
+      const lists = {};
+      STAGE_DEFS.forEach((d) => {
+        const arr = raw.lists && Array.isArray(raw.lists[d.key]) ? raw.lists[d.key] : [];
+        lists[d.key] = arr.map((x) => String(x ?? '').trim()).filter(Boolean);
+      });
+      return {
+        supervisorName: String(raw.supervisorName ?? fallbackName).trim(),
+        year: String(raw.year ?? '2026 / 2027').trim() || '2026 / 2027',
+        adminSupervisor: String(raw.adminSupervisor ?? '').trim(),
+        lists
+      };
+    }
+
+    if (localStorage.getItem('warmEyeMode') === '1') document.body.classList.add('warm-eye');
+    $('eyeModeBtn').addEventListener('click', () => {
+      document.body.classList.toggle('warm-eye');
+      localStorage.setItem('warmEyeMode', document.body.classList.contains('warm-eye') ? '1' : '0');
+    });
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    }
+
+    function getCustomSupervisors() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(CUSTOM_SUP_LS) || '[]');
+        return Array.isArray(arr) ? arr.map((x) => String(x || '').trim()).filter(Boolean) : [];
+      } catch { return []; }
+    }
+
+    function addCustomSupervisor(name) {
+      const clean = String(name || '').trim();
+      if (!clean) return;
+      const set = new Set(getCustomSupervisors());
+      set.add(clean);
+      localStorage.setItem(CUSTOM_SUP_LS, JSON.stringify([...set]));
+    }
+
+    function getAllSupervisors() {
+      const set = new Set();
+      Object.keys(bySupervisor).forEach((n) => { if (n.trim()) set.add(n.trim()); });
+      getCustomSupervisors().forEach((n) => set.add(n));
+      try {
+        const schools = JSON.parse(localStorage.getItem(SCHOOLS_LS) || '[]');
+        schools.forEach((s) => {
+          const n = String(s.supervisor || '').trim();
+          if (n) set.add(n);
+        });
+      } catch {}
+      return [...set].sort((a, b) => a.localeCompare(b, 'ar'));
+    }
+
+    function getActiveEntry() {
+      if (!currentSupervisor) return emptyEntry('');
+      if (!bySupervisor[currentSupervisor]) {
+        bySupervisor[currentSupervisor] = emptyEntry(currentSupervisor);
+      }
+      return bySupervisor[currentSupervisor];
+    }
+
+    function showAlert(type, title, msg, showSaveBtn = false) {
+      const box = $('driveAlert');
+      box.className = `alert-box show ${type}`;
+      $('driveAlertTitle').textContent = title;
+      $('driveAlertMsg').textContent = msg;
+      $('driveAlertSave').style.display = showSaveBtn ? 'inline-block' : 'none';
+    }
+
+    function hideAlert() { $('driveAlert').className = 'alert-box'; }
+
+    function setCloudMode(mode, text) {
+      const badge = $('syncBadge');
+      badge.className = 'sync-badge-btn';
+      if (mode === 'cloud') { badge.classList.add('synced'); badge.textContent = text || '☁ متزامن مع السحابة'; }
+      else if (mode === 'local') { badge.classList.add('pending'); badge.textContent = text || '● تعديلات بانتظار الحفظ'; }
+      else if (mode === 'saving') { badge.textContent = text || '⟳ جاري الحفظ...'; }
+      else if (mode === 'error') { badge.classList.add('error'); badge.textContent = text || '⚠ تعذر الاتصال بالسحابة'; }
+      else { badge.textContent = text || '… جاري فحص المزامنة'; }
+    }
+
+    function persistLocal() {
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          bySupervisor,
+          updatedAt,
+          pendingCloud: dirty
+        }));
+      } catch {}
+    }
+
+    function loadLocal() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+        if (raw && raw.bySupervisor && typeof raw.bySupervisor === 'object') {
+          bySupervisor = {};
+          Object.entries(raw.bySupervisor).forEach(([k, v]) => {
+            const clean = String(k || '').trim();
+            if (clean) bySupervisor[clean] = normalizeEntry(v, clean);
+          });
+          updatedAt = Number(raw.updatedAt) || 0;
+          dirty = Boolean(raw.pendingCloud);
+        }
+      } catch {}
+    }
+
+    function scheduleCloudPush() {
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(() => {
+        if (dirty && navigator.onLine) saveToCloud(false);
+      }, 1600);
+    }
+
+    function markChanged() {
+      updatedAt = Date.now();
+      dirty = true;
+      persistLocal();
+      setCloudMode('local');
+      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'سيتم الحفظ تلقائياً أو اضغط «حفظ على السحابة».', true);
+      scheduleCloudPush();
+    }
+
+    async function loadFromCloud() {
+      if (!navigator.onLine) {
+        setCloudMode('local', 'وضع بدون إنترنت');
+        return;
+      }
+      try {
+        const res = await fetch(`${API_URL}?action=getSupervisorPage`);
+        const data = await res.json();
+        if (data.error) {
+          if (String(data.error).includes('غير معروف')) {
+            setCloudMode('error', 'يتطلب تحديث كود Apps Script');
+            showAlert(
+              'warn',
+              'كود Google Apps Script يحتاج تحديثاً',
+              'رابط Google Script لا يحتوي بعد على إجراء getSupervisorPage / saveSupervisorPage. أضف الكود المرفق وأعد نشر المشروع ليتم الحفظ على السحابة.',
+              false
+            );
+            return;
+          }
+          throw new Error(data.error);
+        }
+
+        const remoteTs = Number(data.updatedAt) || 0;
+        const remoteState = data.exists && data.state ? data.state : null;
+        if (remoteState && remoteTs > updatedAt) {
+          if (dirty) {
+            const useRemote = confirm('يوجد على السحابة نسخة أحدث من قوائم مدارس المشرفين.\n\nاضغط «موافق» لتحميل النسخة السحابية أو «إلغاء» للإبقاء على تعديلاتك المحلية.');
+            if (!useRemote) {
+              setCloudMode('local');
+              showAlert('warn', 'تعديلات محلية غير محفوظة', 'اضغط «حفظ على السحابة» لرفع نسختك.', true);
+              return;
+            }
+          }
+
+          const nextMap = {};
+          if (remoteState.bySupervisor && typeof remoteState.bySupervisor === 'object') {
+            Object.entries(remoteState.bySupervisor).forEach(([k, v]) => {
+              const clean = String(k || '').trim();
+              if (clean) nextMap[clean] = normalizeEntry(v, clean);
+            });
+          } else if (remoteState.supervisorName && remoteState.lists) {
+            const clean = String(remoteState.supervisorName).trim();
+            if (clean) nextMap[clean] = normalizeEntry(remoteState, clean);
+          }
+
+          bySupervisor = nextMap;
+          updatedAt = remoteTs;
+          dirty = false;
+          persistLocal();
+          renderSupervisorDropdown();
+          renderAll();
+        }
+        setCloudMode('cloud');
+        if (!dirty) hideAlert();
+      } catch (err) {
+        setCloudMode('error');
+        showAlert('error', 'تعذر الاتصال بالسحابة', err.message || 'تحقق من الإنترنت.');
+      }
+    }
+
+    async function saveToCloud(interactive = true) {
+      if (saving) return false;
+      if (!navigator.onLine) {
+        setCloudMode('local', 'بدون إنترنت — محفوظ محلياً');
+        return false;
+      }
+
+      saving = true;
+      const sentTs = updatedAt || Date.now();
+      updatedAt = sentTs;
+      setCloudMode('saving');
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'saveSupervisorPage',
+            state: { bySupervisor },
+            updatedAt: sentTs
+          })
+        });
+        const data = await res.json();
+        saving = false;
+        if (data.error) {
+          if (String(data.error).includes('غير معروف')) {
+            setCloudMode('error', 'يتطلب تحديث كود Apps Script');
+            showAlert('warn', 'كود Google Apps Script يحتاج تحديثاً', 'أضف دالتي getSupervisorPage و saveSupervisorPage في مشروع Apps Script وأعد نشره.', false);
+            return false;
+          }
+          throw new Error(data.error);
+        }
+
+        if (updatedAt !== sentTs) {
+          dirty = true;
+          persistLocal();
+          setCloudMode('local');
+          scheduleCloudPush();
+          return false;
+        }
+
+        dirty = false;
+        persistLocal();
+        setCloudMode('cloud');
+        if (interactive) {
+          showAlert('success', '✓ تم الحفظ على السحابة بنجاح', 'تم حفظ قوائم مدارس المشرفين على Google Drive.');
+          setTimeout(() => { if (!dirty) hideAlert(); }, 5000);
+        } else {
+          hideAlert();
+        }
+        return true;
+      } catch (err) {
+        saving = false;
+        setCloudMode('error');
+        showAlert('error', 'فشل الحفظ على السحابة', err.message || 'حاول مرة أخرى.', true);
+        return false;
+      }
+    }
+
+    // ------------------------------------------------------------
+    // جلب مدارس المشرف الحالي من ملفات Google Drive
+    // ------------------------------------------------------------
+    async function pullSchoolsForCurrentSupervisor() {
+      if (!currentSupervisor) {
+        alert('اختر اسم الموجه أولاً.');
+        return;
+      }
+      let schools = [];
+      try { schools = JSON.parse(localStorage.getItem(SCHOOLS_LS) || '[]'); } catch {}
+
+      if (navigator.onLine) {
+        showAlert('info', 'جاري جلب ملفات الموجه من Google Drive...', 'يرجى الانتظار.');
+        try {
+          const res = await fetch(`${API_URL}?action=listSchools`);
+          const data = await res.json();
+          if (!data.error && Array.isArray(data.schools)) {
+            schools = data.schools;
+            localStorage.setItem(SCHOOLS_LS, JSON.stringify(schools));
+          }
+        } catch {}
+      }
+
+      const mine = schools.filter((s) => normAr(s.supervisor) === normAr(currentSupervisor));
+      if (!mine.length) {
+        showAlert('warn', 'لا توجد مدارس مسجلة', `لم يتم العثور على ملفات مدارس باسم الموجه "${currentSupervisor}".`);
+        return;
+      }
+
+      const entry = getActiveEntry();
+      let addedCount = 0;
+
+      for (const s of mine) {
+        let stage = '';
+        let name = String(s.name || '').trim();
+        let cached = null;
+        try { cached = JSON.parse(localStorage.getItem(SCHOOL_DATA_PREFIX + s.id) || 'null'); } catch {}
+        if (!cached && navigator.onLine) {
+          try {
+            const sr = await fetch(`${API_URL}?action=getSchoolData&fileId=${encodeURIComponent(s.id)}`);
+            const sd = await sr.json();
+            if (!sd.error) {
+              cached = sd;
+              localStorage.setItem(SCHOOL_DATA_PREFIX + s.id, JSON.stringify(sd));
+            }
+          } catch {}
+        }
+        if (cached && cached.info) {
+          stage = normAr(cached.info['المرحلة'] || '');
+          if (cached.info['اسم المدرسة']) name = String(cached.info['اسم المدرسة']).trim();
+        }
+        if (!name) continue;
+
+        let targetKey = 'primary';
+        if (stage.includes('ثانوي')) targetKey = 'secondary';
+        else if (stage.includes('اعدادي')) targetKey = 'prep';
+
+        if (!entry.lists[targetKey].some((x) => normAr(x) === normAr(name))) {
+          entry.lists[targetKey].push(name);
+          addedCount++;
+        }
+      }
+
+      markChanged();
+      renderAll();
+      showAlert('success', 'تم الجلب من ملفات الموجه', `تمت إضافة (${addedCount}) مدرسة من إجمالي (${mine.length}) ملف.`);
+    }
+
+    // ------------------------------------------------------------
+    // واجهة المستخدم
+    // ------------------------------------------------------------
+    function renderSupervisorDropdown() {
+      const sel = $('sup_select');
+      const names = getAllSupervisors();
+      sel.innerHTML = '<option value="">-- اختر اسم الموجه --</option>';
+      names.forEach((n) => {
+        const opt = document.createElement('option');
+        opt.value = n;
+        opt.textContent = n;
+        sel.appendChild(opt);
+      });
+      const newOpt = document.createElement('option');
+      newOpt.value = NEW_SUP_VALUE;
+      newOpt.textContent = '+ إضافة اسم موجه جديد...';
+      sel.appendChild(newOpt);
+
+      if (!currentSupervisor) {
+        const savedFilter = localStorage.getItem(ACTIVE_FILTER_LS) || '';
+        if (savedFilter && names.includes(savedFilter)) currentSupervisor = savedFilter;
+        else if (names.length) currentSupervisor = names[0];
+      }
+      sel.value = (currentSupervisor && names.includes(currentSupervisor)) ? currentSupervisor : '';
+    }
+
+    function renderStageColumns() {
+      const wrap = $('stageColumns');
+      const entry = getActiveEntry();
+      const disabled = !currentSupervisor;
+
+      wrap.innerHTML = STAGE_DEFS.map((def) => {
+        const items = entry.lists[def.key] || [];
+        const itemsHtml = items.length
+          ? items.map((name, idx) => `
+              <li class="school-list-item">
+                <span class="school-item-name">${idx + 1}. ${escHtml(name)}</span>
+                <div style="display:flex; gap:3px;">
+                  <button type="button" class="icon-btn" data-act="up" data-stage="${def.key}" data-idx="${idx}" title="لأعلى"${idx === 0 ? ' disabled' : ''}>▲</button>
+                  <button type="button" class="icon-btn" data-act="down" data-stage="${def.key}" data-idx="${idx}" title="لأسفل"${idx === items.length - 1 ? ' disabled' : ''}>▼</button>
+                  <button type="button" class="icon-btn danger" data-act="del" data-stage="${def.key}" data-idx="${idx}" title="حذف">✕</button>
+                </div>
+              </li>
+            `).join('')
+          : '<li style="color:var(--muted); font-size:0.84rem; text-align:center; padding:12px 0;">لا توجد مدارس مضافة بعد</li>';
+
+        return `
+          <div class="stage-col">
+            <div class="stage-col-head">
+              <h3>${escHtml(def.label)} (${items.length})</h3>
+              <button type="button" class="link-danger" data-clear="${def.key}"${disabled || !items.length ? ' disabled' : ''}>مسح القائمة</button>
+            </div>
+            <div class="add-school-row">
+              <input type="text" id="add_${def.key}" placeholder="اسم المدرسة..."${disabled ? ' disabled' : ''} />
+              <button type="button" class="btn-success btn-sm" data-add="${def.key}"${disabled ? ' disabled' : ''}>إضافة</button>
+            </div>
+            <ul class="school-list-items">${itemsHtml}</ul>
+          </div>
+        `;
+      }).join('');
+
+      wrap.querySelectorAll('[data-add]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.add;
+          const inp = $('add_' + key);
+          const name = inp.value.trim();
+          if (!name) return;
+          getActiveEntry().lists[key].push(name);
+          inp.value = '';
+          markChanged();
+          renderAll();
+        });
+      });
+
+      STAGE_DEFS.forEach((def) => {
+        const inp = $('add_' + def.key);
+        if (inp) {
+          inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              wrap.querySelector(`[data-add="${def.key}"]`).click();
+            }
+          });
+        }
+      });
+
+      wrap.querySelectorAll('[data-clear]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.clear;
+          if (!confirm('هل تريد مسح جميع مدارس هذه المرحلة؟')) return;
+          getActiveEntry().lists[key] = [];
+          markChanged();
+          renderAll();
+        });
+      });
+
+      wrap.querySelectorAll('[data-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.act;
+          const key = btn.dataset.stage;
+          const idx = Number(btn.dataset.idx);
+          const arr = getActiveEntry().lists[key];
+          if (act === 'del') arr.splice(idx, 1);
+          else if (act === 'up' && idx > 0) [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+          else if (act === 'down' && idx < arr.length - 1) [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+          markChanged();
+          renderAll();
+        });
+      });
+    }
+
+    function renderPrintPreview() {
+      const entry = getActiveEntry();
+      $('pr_title').textContent = currentSupervisor ? `مدارس الموجه / ${currentSupervisor}` : 'مدارس المشرف';
+      $('pr_year').textContent = entry.year ? `العام الدراسي: ${entry.year}` : '';
+      $('pr_supervisor').textContent = currentSupervisor || '—';
+      $('pr_adminSupervisor').textContent = entry.adminSupervisor || '—';
+
+      const p = entry.lists.primary || [];
+      const pr = entry.lists.prep || [];
+      const s = entry.lists.secondary || [];
+      const maxLen = Math.max(p.length, pr.length, s.length, 1);
+      $('pr_totalCount').textContent = p.length + pr.length + s.length;
+
+      const rows = [];
+      for (let i = 0; i < maxLen; i++) {
+        rows.push(`
+          <tr>
+            <td>${i + 1}</td>
+            <td>${escHtml(p[i] || '')}</td>
+            <td>${escHtml(pr[i] || '')}</td>
+            <td>${escHtml(s[i] || '')}</td>
+          </tr>
+        `);
+      }
+      $('pr_tableBody').innerHTML = rows.join('');
+    }
+
+    function renderAll() {
+      const entry = getActiveEntry();
+      $('meta_year').value = entry.year;
+      $('meta_adminSupervisor').value = entry.adminSupervisor;
+      $('meta_year').disabled = !currentSupervisor;
+      $('meta_adminSupervisor').disabled = !currentSupervisor;
+      $('pullFromDriveBtn').disabled = !currentSupervisor;
+      renderStageColumns();
+      renderPrintPreview();
+    }
+
+    $('sup_select').addEventListener('change', () => {
+      const val = $('sup_select').value;
+      const isNew = val === NEW_SUP_VALUE;
+      $('sup_newInput').classList.toggle('show', isNew);
+      $('sup_addNewBtn').style.display = isNew ? 'inline-block' : 'none';
+      if (isNew) {
+        $('sup_newInput').focus();
+        return;
+      }
+      currentSupervisor = val;
+      if (currentSupervisor) localStorage.setItem(ACTIVE_FILTER_LS, currentSupervisor);
+      renderAll();
+    });
+
+    $('sup_addNewBtn').addEventListener('click', () => {
+      const name = $('sup_newInput').value.trim();
+      if (!name) { alert('اكتب اسم الموجه الجديد أولاً'); return; }
+      addCustomSupervisor(name);
+      if (!bySupervisor[name]) bySupervisor[name] = emptyEntry(name);
+      currentSupervisor = name;
+      $('sup_newInput').value = '';
+      $('sup_newInput').classList.remove('show');
+      $('sup_addNewBtn').style.display = 'none';
+      localStorage.setItem(ACTIVE_FILTER_LS, name);
+      renderSupervisorDropdown();
+      markChanged();
+      renderAll();
+    });
+
+    $('meta_year').addEventListener('input', () => {
+      if (!currentSupervisor) return;
+      getActiveEntry().year = $('meta_year').value.trim();
+      renderPrintPreview();
+      markChanged();
+    });
+
+    $('meta_adminSupervisor').addEventListener('input', () => {
+      if (!currentSupervisor) return;
+      getActiveEntry().adminSupervisor = $('meta_adminSupervisor').value.trim();
+      renderPrintPreview();
+      markChanged();
+    });
+
+    document.querySelectorAll('.js-export-pdf').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        renderPrintPreview();
+        window.print();
+      });
+    });
+
+    $('pullFromDriveBtn').addEventListener('click', pullSchoolsForCurrentSupervisor);
+    $('saveDriveBtn').addEventListener('click', () => saveToCloud(true));
+    $('driveAlertSave').addEventListener('click', () => saveToCloud(true));
+    $('syncBadge').addEventListener('click', () => {
+      if (dirty) saveToCloud(true);
+      else loadFromCloud();
+    });
+
+    window.addEventListener('online', () => {
+      if (dirty) saveToCloud(false);
+      else loadFromCloud();
+    });
+
+    // تشغيل الصفحة
+    loadLocal();
+    renderSupervisorDropdown();
+    renderAll();
+    if (dirty) {
+      setCloudMode('local');
+      showAlert('warn', 'تعديلات بانتظار الحفظ على السحابة', 'اضغط «حفظ على السحابة» للمزامنة.', true);
+    }
+    loadFromCloud();
+  </script>
+</body>
+</html>

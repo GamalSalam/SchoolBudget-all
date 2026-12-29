@@ -275,6 +275,19 @@
       scheduleCloudPush();
     }
 
+    async function parseApiJson(res) {
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        const plain = text.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (plain.includes('Script function not found: doGet') || plain.includes('Script function not found: doPost')) {
+          throw new Error('دالة doGet أو doPost مفقودة في كود Google Apps Script الحالي — يرجى استعادة النسخة السابقة أو لصق دالتي doGet و doPost ثم إعادة النشر.');
+        }
+        throw new Error('أعاد رابط Google Apps Script صفحة غير متوقعة بدلاً من JSON: ' + plain.slice(0, 120));
+      }
+    }
+
     async function loadFromCloud() {
       if (!navigator.onLine) {
         setCloudMode('local', 'وضع بدون إنترنت');
@@ -282,7 +295,7 @@
       }
       try {
         const res = await fetch(`${API_URL}?action=getSupervisorPage`);
-        const data = await res.json();
+        const data = await parseApiJson(res);
         if (data.error) {
           if (String(data.error).includes('غير معروف')) {
             setCloudMode('error', 'يتطلب تحديث كود Apps Script');
@@ -357,7 +370,7 @@
             updatedAt: sentTs
           })
         });
-        const data = await res.json();
+        const data = await parseApiJson(res);
         saving = false;
         if (data.error) {
           if (String(data.error).includes('غير معروف')) {

@@ -37,6 +37,7 @@
       <select id="supervisorFilter" aria-label="تصفية حسب اسم الموجه" title="اختر اسم الموجه لعرض مدارسه فقط">
         <option value="">كل الموجهين</option>
       </select>
+      <button type="button" class="btn-secondary btn-sm" id="manageSupervisorsBtn" title="إدارة قائمة الموجهين (حذف المكرر أو التعديل)">⚙ الموجهين</button>
       <select id="schoolSelect" aria-label="اختر المدرسة">
         <option value="">جاري تحميل المدارس...</option>
       </select>
@@ -76,7 +77,10 @@
           <div class="field"><label>التوجيه</label><input type="text" id="info_supervision" /></div>
           <div class="field"><label>اسم المدرسة</label><input type="text" id="info_school" /></div>
           <div class="field">
-            <label for="info_supervisorSelect">اسم الموجه (المشرف)</label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <label for="info_supervisorSelect" style="margin:0;">اسم الموجه (المشرف)</label>
+              <button type="button" class="link-danger" id="manageSupervisorsBtn2" style="color:var(--primary); font-weight:700; padding:0 4px;">إدارة / حذف</button>
+            </div>
             <select id="info_supervisorSelect"></select>
             <input type="text" id="info_supervisorNew" class="field-inline-new" placeholder="اكتب اسم الموجه الجديد (مثال: أ. محمد أحمد)" />
           </div>
@@ -419,6 +423,28 @@
     </div>
   </div>
 
+  <!-- نافذة إدارة قائمة الموجهين -->
+  <div class="modal-backdrop" id="supervisorsModal">
+    <div class="modal" style="max-width:620px;">
+      <div class="modal-head">
+        <h2>إدارة قائمة الموجهين</h2>
+        <button type="button" class="modal-close" id="closeSupModalX" aria-label="إغلاق">✕</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-bottom:12px;">
+        <input type="text" id="sm_newName" placeholder="إضافة اسم موجه جديد..." style="flex:1;" />
+        <button type="button" class="btn-success btn-sm" id="sm_addBtn">+ إضافة</button>
+      </div>
+      <div id="sm_list" style="display:flex; flex-direction:column; gap:8px; max-height:360px; overflow-y:auto;"></div>
+      <div id="sm_hiddenBar" style="margin-top:12px; font-size:0.82rem; color:var(--muted); display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+        <span id="sm_hiddenCount"></span>
+        <button type="button" class="btn-secondary btn-sm" id="sm_restoreHiddenBtn">استعادة الأسماء المحذوفة</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="closeSupModalBtn">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbzsyCxz03FCmmWFAPiE11K5vzou9B2hiIowJgkJJrrZ8CH0Jx2jJHSrK9UEjwjRhnAU/exec';
     const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -430,6 +456,7 @@
       SYNC_QUEUE: 'sb_sync_queue_v2',
       SUPERVISOR_FILTER: 'sb_supervisor_filter_v2',
       CUSTOM_SUPERVISORS: 'sb_custom_supervisors_v1',
+      DELETED_SUPERVISORS: 'sb_deleted_supervisors_v1',
       TEACHERS_DB: 'sb_teachers_db_v1',
       SUPERVISOR_PAGES: 'sb_supervisors_pages_v1'
     };
@@ -603,43 +630,221 @@
     // ------------------------------------------------------------
     // قائمة أسماء الموجهين الموحدة (لمنع تكرار الأسماء بصيغ مختلفة)
     // ------------------------------------------------------------
-    function getCustomSupervisors() {
+    function getDeletedSupervisors() {
       try {
-        const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_SUPERVISORS) || '[]');
-        return Array.isArray(arr) ? arr.map((x) => String(x || '').trim()).filter(Boolean) : [];
+        const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.DELETED_SUPERVISORS) || '[]');
+        return Array.isArray(arr) ? arr.map((x) => cleanSupervisorName(x)).filter(Boolean) : [];
       } catch { return []; }
     }
 
+    function setDeletedSupervisors(list) {
+      localStorage.setItem(STORAGE_KEYS.DELETED_SUPERVISORS, JSON.stringify([...new Set(list)]));
+    }
+
+    function getCustomSupervisors() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_SUPERVISORS) || '[]');
+        return Array.isArray(arr) ? arr.map((x) => cleanSupervisorName(x)).filter(Boolean) : [];
+      } catch { return []; }
+    }
+
+    function setCustomSupervisors(list) {
+      localStorage.setItem(STORAGE_KEYS.CUSTOM_SUPERVISORS, JSON.stringify([...new Set(list)]));
+    }
+
     function addCustomSupervisor(name) {
-      const clean = String(name || '').trim();
+      const clean = cleanSupervisorName(name);
       if (!clean) return;
       const set = new Set(getCustomSupervisors());
       set.add(clean);
-      localStorage.setItem(STORAGE_KEYS.CUSTOM_SUPERVISORS, JSON.stringify([...set]));
+      setCustomSupervisors([...set]);
+      // إذا كان قد حُذف سابقاً، نعيد تفعيله تلقائياً
+      const del = getDeletedSupervisors().filter((x) => x !== clean);
+      setDeletedSupervisors(del);
     }
 
     function getAllKnownSupervisors(extraNames = []) {
+      const deletedSet = new Set(getDeletedSupervisors());
       const set = new Set();
       schoolsList.forEach((s) => {
-        const n = String(s.supervisor || '').trim();
-        if (n) set.add(n);
+        const n = cleanSupervisorName(s.supervisor);
+        if (n && !deletedSet.has(n)) set.add(n);
       });
-      getCustomSupervisors().forEach((n) => set.add(n));
+      getCustomSupervisors().forEach((n) => {
+        if (n && !deletedSet.has(n)) set.add(n);
+      });
       try {
         const supRaw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || '{}');
         if (supRaw && supRaw.bySupervisor && typeof supRaw.bySupervisor === 'object') {
           Object.keys(supRaw.bySupervisor).forEach((n) => {
-            const c = String(n || '').trim();
-            if (c) set.add(c);
+            const c = cleanSupervisorName(n);
+            if (c && !deletedSet.has(c)) set.add(c);
           });
         }
       } catch {}
       extraNames.forEach((n) => {
-        const c = String(n || '').trim();
-        if (c) set.add(c);
+        const c = cleanSupervisorName(n);
+        if (c && !deletedSet.has(c)) set.add(c);
       });
       return [...set].sort((a, b) => a.localeCompare(b, 'ar'));
     }
+
+    function removeSupervisorFromList(name) {
+      const clean = cleanSupervisorName(name);
+      if (!clean) return;
+      const linkedSchools = schoolsList.filter((s) => cleanSupervisorName(s.supervisor) === clean).length;
+      const msg = linkedSchools > 0
+        ? `الاسم «${clean}» مرتبط حالياً بـ (${linkedSchools}) ملف مدرسة.\nهل تريد حذفه من قائمة الموجهين؟\n(لن يتم حذف ملفات المدارس نفسها).`
+        : `هل تريد حذف «${clean}» من قائمة الموجهين؟`;
+      if (!confirm(msg)) return;
+
+      setCustomSupervisors(getCustomSupervisors().filter((x) => x !== clean));
+      const del = getDeletedSupervisors();
+      del.push(clean);
+      setDeletedSupervisors(del);
+
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || 'null');
+        if (raw && raw.bySupervisor && raw.bySupervisor[clean]) {
+          delete raw.bySupervisor[clean];
+          raw.updatedAt = Date.now();
+          raw.pendingCloud = true;
+          localStorage.setItem(STORAGE_KEYS.SUPERVISOR_PAGES, JSON.stringify(raw));
+        }
+      } catch {}
+
+      if (localStorage.getItem(STORAGE_KEYS.SUPERVISOR_FILTER) === clean) {
+        localStorage.setItem(STORAGE_KEYS.SUPERVISOR_FILTER, '');
+      }
+      if ($('supervisorFilter').value === clean) {
+        $('supervisorFilter').value = '';
+      }
+
+      const currentInfoSup = readSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew');
+      renderSchoolSelect(currentFileId);
+      populateSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew', currentInfoSup === clean ? '' : currentInfoSup);
+      updateQueueUI();
+      renderSupervisorsModal();
+    }
+
+    function renameOrMergeSupervisor(oldName) {
+      const next = cleanSupervisorName(prompt(`تعديل / دمج اسم الموجه «${oldName}» إلى:`, oldName) || '');
+      if (!next || next === oldName) return;
+
+      const custom = getCustomSupervisors().filter((x) => x !== oldName);
+      custom.push(next);
+      setCustomSupervisors(custom);
+
+      const del = getDeletedSupervisors().filter((x) => x !== next);
+      del.push(oldName);
+      setDeletedSupervisors(del);
+
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || 'null');
+        if (raw && raw.bySupervisor && raw.bySupervisor[oldName]) {
+          const src = raw.bySupervisor[oldName];
+          if (raw.bySupervisor[next]) {
+            ['primary', 'prep', 'secondary'].forEach((k) => {
+              const target = raw.bySupervisor[next].lists[k] || [];
+              (src.lists && src.lists[k] || []).forEach((s) => {
+                if (!target.includes(s)) target.push(s);
+              });
+              raw.bySupervisor[next].lists[k] = target;
+            });
+          } else {
+            raw.bySupervisor[next] = { ...src, supervisorName: next };
+          }
+          delete raw.bySupervisor[oldName];
+          raw.updatedAt = Date.now();
+          raw.pendingCloud = true;
+          localStorage.setItem(STORAGE_KEYS.SUPERVISOR_PAGES, JSON.stringify(raw));
+        }
+      } catch {}
+
+      if (localStorage.getItem(STORAGE_KEYS.SUPERVISOR_FILTER) === oldName) {
+        localStorage.setItem(STORAGE_KEYS.SUPERVISOR_FILTER, next);
+      }
+
+      const currentInfoSup = readSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew');
+      renderSchoolSelect(currentFileId);
+      populateSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew', currentInfoSup === oldName ? next : currentInfoSup);
+      updateQueueUI();
+      renderSupervisorsModal();
+    }
+
+    function renderSupervisorsModal() {
+      const listEl = $('sm_list');
+      const names = getAllKnownSupervisors();
+      let supPages = {};
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUPERVISOR_PAGES) || '{}');
+        if (raw && raw.bySupervisor) supPages = raw.bySupervisor;
+      } catch {}
+
+      if (!names.length) {
+        listEl.innerHTML = '<div style="text-align:center; color:var(--muted); padding:16px;">لا توجد أسماء موجهين مسجلة حالياً.</div>';
+      } else {
+        listEl.innerHTML = names.map((name) => {
+          const cnt = schoolsList.filter((s) => cleanSupervisorName(s.supervisor) === name).length;
+          const hasPage = Boolean(supPages[name]);
+          const meta = `${cnt ? cnt + ' مدرسة' : 'بدون مدارس'}${hasPage ? ' • له قائمة مشرف' : ''}`;
+          return `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--row-alt);">
+              <div>
+                <div style="font-weight:700;">${escHtml(name)}</div>
+                <div style="font-size:0.76rem; color:var(--muted);">${escHtml(meta)}</div>
+              </div>
+              <div style="display:flex; gap:6px; flex:none;">
+                <button type="button" class="btn-edit" data-sup-rename="${escHtml(name)}">تعديل/دمج</button>
+                <button type="button" class="btn-danger" data-sup-del="${escHtml(name)}">🗑 حذف</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('[data-sup-rename]').forEach((b) => {
+          b.addEventListener('click', () => renameOrMergeSupervisor(b.dataset.supRename));
+        });
+        listEl.querySelectorAll('[data-sup-del]').forEach((b) => {
+          b.addEventListener('click', () => removeSupervisorFromList(b.dataset.supDel));
+        });
+      }
+
+      const deleted = getDeletedSupervisors();
+      $('sm_hiddenBar').style.display = deleted.length ? 'flex' : 'none';
+      $('sm_hiddenCount').textContent = `أسماء محذوفة من القائمة: ${deleted.length}`;
+    }
+
+    function openSupervisorsModal() {
+      $('sm_newName').value = '';
+      renderSupervisorsModal();
+      $('supervisorsModal').classList.add('open');
+    }
+    function closeSupervisorsModal() {
+      $('supervisorsModal').classList.remove('open');
+    }
+
+    $('manageSupervisorsBtn').addEventListener('click', openSupervisorsModal);
+    $('manageSupervisorsBtn2').addEventListener('click', openSupervisorsModal);
+    $('closeSupModalX').addEventListener('click', closeSupervisorsModal);
+    $('closeSupModalBtn').addEventListener('click', closeSupervisorsModal);
+    $('sm_addBtn').addEventListener('click', () => {
+      const name = cleanSupervisorName($('sm_newName').value);
+      if (!name) return;
+      addCustomSupervisor(name);
+      $('sm_newName').value = '';
+      const cur = readSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew');
+      renderSchoolSelect(currentFileId);
+      populateSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew', cur);
+      renderSupervisorsModal();
+    });
+    $('sm_restoreHiddenBtn').addEventListener('click', () => {
+      setDeletedSupervisors([]);
+      const cur = readSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew');
+      renderSchoolSelect(currentFileId);
+      populateSupervisorDropdown('info_supervisorSelect', 'info_supervisorNew', cur);
+      renderSupervisorsModal();
+    });
 
     function populateSupervisorDropdown(selId, newInputId, selectedValue = '') {
       const sel = $(selId);
